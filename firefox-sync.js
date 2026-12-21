@@ -14,7 +14,7 @@
 // PC seine Passkeys lokal behält und beim nächsten Sync wieder zusammenführt,
 // geht dabei nichts verloren.
 //
-// storage.local enthält:
+// Im Tresor (Vault) liegen:
 //   fxSyncSettings – { enabled, password }
 //   fxSyncState    – { lastSync, lastError }
 
@@ -29,21 +29,23 @@ let fxSyncTimer = null;
 let fxSyncApplying = false;
 let fxSyncLastGen = null;
 let fxSyncMixedGen = null;
+// Gesperrt wartet der Sync; nach dem Entsperren läuft er (onVaultUnlocked)
+let fxSyncPendingUnlock = false;
 
 /** Lädt die gespeicherten Firefox-Sync-Einstellungen (oder null). */
 async function loadFxSyncSettings() {
-  const { fxSyncSettings } = await browser.storage.local.get('fxSyncSettings');
+  const { fxSyncSettings } = await Vault.get('fxSyncSettings');
   return fxSyncSettings || null;
 }
 
 /** Speichert den aktuellen Sync-Status (lastSync/lastError). */
 async function setFxSyncState(state) {
-  await browser.storage.local.set({ fxSyncState: state });
+  await Vault.set({ fxSyncState: state });
 }
 
 /** Für die Backup-Seite: ohne Sync-Passwort. */
 async function getFxSyncSettings() {
-  const { fxSyncSettings, fxSyncState } = await browser.storage.local.get(['fxSyncSettings', 'fxSyncState']);
+  const { fxSyncSettings, fxSyncState } = await Vault.get(['fxSyncSettings', 'fxSyncState']);
   const s = fxSyncSettings || {};
   return {
     enabled: !!s.enabled,
@@ -59,14 +61,14 @@ async function saveFxSyncSettings(input) {
   if (settings.password.length < 8) {
     throw new SyncError('backupErrorPasswordShort', 8);
   }
-  await browser.storage.local.set({ fxSyncSettings: settings });
+  await Vault.set({ fxSyncSettings: settings });
   await fxSyncNow();
   return getFxSyncSettings();
 }
 
 /** Schaltet Firefox Sync aus und entfernt die gespeicherten Einstellungen. */
 async function disableFxSync() {
-  await browser.storage.local.remove(['fxSyncSettings', 'fxSyncState']);
+  await Vault.remove(['fxSyncSettings', 'fxSyncState']);
   return getFxSyncSettings();
 }
 
@@ -170,17 +172,28 @@ function fxSyncNow() {
     fxSyncAgain = true;
     return fxSyncRunning;
   }
+  if (Vault.status().mode === 'locked') {
+    fxSyncPendingUnlock = true;
+    return Promise.resolve();
+  }
   fxSyncAgain = false;
   fxSyncRunning = (async () => {
-    const settings = await loadFxSyncSettings();
-    if (!settings || !settings.enabled) return;
     try {
-      await runFxSync(settings);
-      await setFxSyncState({ lastSync: new Date().toISOString(), lastError: null });
+      const settings = await loadFxSyncSettings();
+      if (!settings || !settings.enabled) return;
+      try {
+        await runFxSync(settings);
+        await setFxSyncState({ lastSync: new Date().toISOString(), lastError: null });
+      } catch (err) {
+        if (err.code === 'locked') throw err;
+        console.error('[Passkey] Firefox Sync FEHLER', err);
+        const { fxSyncState } = await Vault.get('fxSyncState');
+        await setFxSyncState({ lastSync: (fxSyncState && fxSyncState.lastSync) || null, lastError: err.message });
+      }
     } catch (err) {
-      console.error('[Passkey] Firefox Sync FEHLER', err);
-      const { fxSyncState } = await browser.storage.local.get('fxSyncState');
-      await setFxSyncState({ lastSync: (fxSyncState && fxSyncState.lastSync) || null, lastError: err.message });
+      // Zwischendurch gesperrt: nach dem Entsperren nachholen
+      if (err.code !== 'locked') throw err;
+      fxSyncPendingUnlock = true;
     }
   })().finally(() => {
     fxSyncRunning = null;
@@ -208,7 +221,11 @@ browser.storage.onChanged.addListener((changes, area) => {
     if (!key.startsWith(FX_SYNC_KEY + '.')) return false;
     return typeof newValue === 'string' && !newValue.startsWith(fxSyncLastGen + ':');
   });
-  if (foreign) scheduleFxSync();
+  if (!foreign) return;
+  // Gesperrt gibt es keine Einstellungen zum Lesen: nach dem Entsperren nachholen
+  if (Vault.status().mode === 'locked') fxSyncPendingUnlock = true;
+  else scheduleFxSync();
 });
 
-scheduleFxSync(0);
+// Erst starten, wenn bekannt ist, ob gesperrt ist
+Vault.ready.then(() => scheduleFxSync(0));

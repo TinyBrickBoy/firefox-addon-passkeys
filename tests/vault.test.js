@@ -55,6 +55,84 @@ function boot(local) {
   return { Vault: vm.runInContext('Vault', ctx), clock };
 }
 
+// Startet alle Background-Skripte aus dem Manifest (wie Firefox) mit falscher Uhr
+// und nachgebautem Browser. `send` ruft die Nachrichten-Listener auf.
+function bootAll(local, sync = { value: {} }) {
+  const clock = { now: 0, timers: new Map(), nextId: 1 };
+  clock.advance = ms => {
+    const target = clock.now + ms;
+    for (;;) {
+      const due = [...clock.timers].filter(([, t]) => t.at <= target).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!due) break;
+      clock.timers.delete(due[0]);
+      clock.now = due[1].at;
+      due[1].fn();
+    }
+    clock.now = target;
+  };
+  const listeners = { message: [], changed: [] };
+  const intervals = [];
+  const calls = { fetch: [], syncSet: 0 };
+  const syncArea = storageArea(sync);
+  const origSet = syncArea.set;
+  syncArea.set = async items => { calls.syncSet++; return origSet(items); };
+  const browser = {
+    storage: { local: storageArea(local), sync: syncArea, onChanged: { addListener: fn => listeners.changed.push(fn) } },
+    i18n: { getMessage: key => key },
+    runtime: {
+      onMessage: { addListener: fn => listeners.message.push(fn) },
+      getURL: p => 'moz-extension://test/' + p,
+    },
+  };
+  const ctx = vm.createContext({
+    browser, crypto, TextEncoder, TextDecoder, btoa, atob, DOMException, structuredClone,
+    unescape, encodeURIComponent,
+    console: { log() {}, error() {} },
+    setTimeout: (fn, ms) => { const id = clock.nextId++; clock.timers.set(id, { fn, at: clock.now + ms }); return id; },
+    clearTimeout: id => { clock.timers.delete(id); },
+    setInterval: fn => { intervals.push(fn); return intervals.length; },
+    fetch: async (url, init) => {
+      calls.fetch.push(init.method + ' ' + url);
+      const status = init.method === 'GET' ? 404 : 201;
+      return { status, ok: status < 300, headers: { get: () => null }, json: async () => ({}) };
+    },
+  });
+  const globalize = code => code
+    .replace(/^const /gm, 'var ')
+    .replace(/^let /gm, 'var ')
+    .replace(/^class (\w+)/gm, 'var $1 = class $1');
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
+  for (const file of manifest.background.scripts) {
+    vm.runInContext(globalize(fs.readFileSync(path.join(ROOT, file), 'utf8')), ctx, { filename: file });
+  }
+  const send = (msg, url = 'moz-extension://test/popup/popup.html') => {
+    for (const fn of listeners.message) {
+      const out = fn(msg, { url });
+      if (out !== undefined) return Promise.resolve(out).then(v => v && JSON.parse(JSON.stringify(v)));
+    }
+    return Promise.resolve(undefined);
+  };
+  return { ctx, Vault: vm.runInContext('Vault', ctx), clock, send, listeners, intervals, calls };
+}
+
+// Wartet, bis eine Bedingung gilt (die Hintergrund-Skripte arbeiten asynchron)
+async function waitFor(cond) {
+  const end = Date.now() + 10000;
+  while (!cond() && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.ok(cond(), 'Bedingung wurde nicht erfüllt');
+}
+
+const createOptions = rpId => ({
+  rp: { id: rpId },
+  user: { id: { __buf: true, data: [1, 2, 3] }, name: 'user@' + rpId, displayName: 'User' },
+  challenge: { __buf: true, data: [5, 6] },
+});
+const getOptions = rpId => ({ rpId, challenge: { __buf: true, data: [7, 8] } });
+const webauthn = (action, rpId) => ({
+  action, options: action === 'webauthn-create' ? createOptions(rpId) : getOptions(rpId),
+  origin: 'https://' + rpId, hostname: rpId,
+});
+
 const sample = () => ({
   passkeys: [{ credentialId: 'cred-1', rpId: 'geheim-example.org', privateKey: { d: 'PRIVATE-D-VALUE' } }],
   deletedPasskeys: [{ credentialId: 'cred-0', deletedAt: 1 }],
@@ -295,6 +373,126 @@ test('Auto-Lock nur 0, 5, 15 oder 60', async () => {
   for (const bad of [7, -1, NaN, '5', null]) await rejectsWith(Vault.setAutoLock(bad), 'invalid');
   await Vault.setAutoLock(60);
   assert.strictEqual(Vault.status().autoLockMinutes, 60);
+});
+
+
+// ─── Background-Skripte mit Tresor ───────────────────────────────────────────
+
+test('Anmelden klappt nach dem Entsperren', async () => {
+  const local = { value: {} };
+  const first = bootAll(local);
+  await first.Vault.ready;
+  assert.strictEqual((await first.send(webauthn('webauthn-create', 'a.com'))).success, true);
+  await first.Vault.setPassword(PASSWORD);
+  assert.ok(!('passkeys' in local.value));
+
+  const second = bootAll(local);
+  await second.Vault.ready;
+  same(await second.send(webauthn('webauthn-check', 'a.com')), { found: false, locked: true });
+  const locked = await second.send(webauthn('webauthn-get', 'a.com'));
+  assert.strictEqual(locked.error.name, 'NotAllowedError');
+  assert.strictEqual(locked.error.message, 'errorLocked');
+  const created = await second.send(webauthn('webauthn-create', 'b.com'));
+  assert.strictEqual(created.error.message, 'errorLocked');
+
+  same(await second.send({ action: 'vault-unlock', password: 'falsch1234' }), { error: 'wrong-password' });
+  same(await second.send({ action: 'vault-unlock', password: PASSWORD }), { ok: true });
+  same(await second.send(webauthn('webauthn-check', 'a.com')), { found: true });
+  assert.strictEqual((await second.send(webauthn('webauthn-get', 'a.com'))).success, true);
+  assert.strictEqual((await second.Vault.get('passkeys')).passkeys[0].counter, 1);
+  assert.ok(!('passkeys' in local.value));
+});
+
+test('Aktionen der Addon-Seiten melden gesperrt', async () => {
+  const local = { value: sample() };
+  const first = bootAll(local);
+  await first.Vault.ready;
+  await first.Vault.setPassword(PASSWORD);
+
+  const second = bootAll(local);
+  await second.Vault.ready;
+  const before = JSON.stringify(local.value);
+  for (const msg of [
+    { action: 'list-passkeys' },
+    { action: 'delete-passkey', credentialId: 'cred-1' },
+    { action: 'import-passkeys', passkeys: [] },
+    { action: 'sync-get-settings' },
+    { action: 'sync-save-settings', settings: { serverUrl: 'x', username: 'u', appPassword: 'p', password: 'passwort123' } },
+    { action: 'sync-now' },
+    { action: 'fxsync-save-settings', settings: { password: 'passwort123' } },
+  ]) {
+    same(await second.send(msg), { error: 'locked' });
+  }
+  assert.strictEqual(JSON.stringify(local.value), before);
+  same(await second.send({ action: 'vault-status' }), { mode: 'locked', autoLockMinutes: 15 });
+});
+
+test('Content Scripts dürfen keine Passkeys auflisten', async () => {
+  const local = { value: {} };
+  const { Vault, send } = bootAll(local);
+  await Vault.ready;
+  const page = 'https://evil.example/';
+  assert.strictEqual(await send({ action: 'list-passkeys' }, page), undefined);
+  assert.strictEqual(await send({ action: 'delete-passkey', credentialId: 'x' }, page), undefined);
+  assert.strictEqual(await send({ action: 'vault-unlock', password: 'x' }, page), undefined);
+  assert.strictEqual(await send({ action: 'list-passkeys' }, null), undefined);
+  same(await send({ action: 'list-passkeys' }), { passkeys: [] });
+});
+
+test('Sync wartet im gesperrten Zustand und läuft nach dem Entsperren', async () => {
+  const local = { value: {
+    syncSettings: { enabled: true, serverUrl: 'https://cloud.example', username: 'u', folder: 'Passkeys', appPassword: 'app', password: 'sync-passwort' },
+    fxSyncSettings: { enabled: true, password: 'sync-passwort' },
+  } };
+  const sync = { value: {} };
+  // Der erste Start richtet nur das Passwort ein, sein Sync läuft gegen einen anderen Speicher
+  const first = bootAll(local);
+  await first.Vault.ready;
+  await first.Vault.setPassword(PASSWORD);
+
+  const second = bootAll(local, sync);
+  await second.Vault.ready;
+  second.clock.advance(60000);
+  for (const fn of second.intervals) fn();
+  second.listeners.changed.forEach(fn => fn({ passkeySync: { newValue: { gen: 'fremd' } } }, 'sync'));
+  second.clock.advance(60000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.strictEqual(second.calls.fetch.length, 0);
+  assert.strictEqual(second.calls.syncSet, 0);
+  assert.strictEqual(second.ctx.syncPendingUnlock, true);
+  assert.strictEqual(second.ctx.fxSyncPendingUnlock, true);
+
+  await second.Vault.unlock(PASSWORD);
+  await waitFor(() => second.calls.syncSet === 1 && second.calls.fetch.some(c => c.startsWith('PUT')));
+  await waitFor(() => !second.ctx.syncRunning && !second.ctx.fxSyncRunning);
+  assert.strictEqual(second.calls.fetch.filter(c => c.startsWith('GET')).length, 1);
+  assert.strictEqual(second.calls.syncSet, 1);
+  assert.strictEqual(second.ctx.syncPendingUnlock, false);
+});
+
+test('Übrig gebliebene Klartext-Schlüssel werden beim Entsperren übernommen', async () => {
+  const local = { value: {} };
+  const first = bootAll(local);
+  await first.Vault.ready;
+  await first.send(webauthn('webauthn-create', 'a.com'));
+  await first.Vault.setPassword(PASSWORD);
+
+  // So sieht 1.2.x nach einem Downgrade aus: Passkey im Klartext neben dem Tresor
+  const other = { value: {} };
+  const plain = bootAll(other);
+  await plain.Vault.ready;
+  await plain.send(webauthn('webauthn-create', 'b.com'));
+  local.value.passkeys = other.value.passkeys;
+  local.value.syncSettings = { enabled: false, serverUrl: 'https://alt.example' };
+
+  const second = bootAll(local);
+  await second.Vault.ready;
+  await second.Vault.unlock(PASSWORD);
+  await waitFor(() => !('passkeys' in local.value) && !('syncSettings' in local.value));
+  const { passkeys, syncSettings } = await second.Vault.get(['passkeys', 'syncSettings']);
+  same(passkeys.map(p => p.rpId).sort(), ['a.com', 'b.com']);
+  assert.strictEqual(syncSettings.serverUrl, 'https://alt.example');
+  assert.ok(local.value.vault);
 });
 
 (async () => {

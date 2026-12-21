@@ -150,6 +150,10 @@
       "rpid": { "content": "$1", "example": "github.com" }
     }
   },
+  "errorLocked": {
+    "message": "Le gestionnaire de clés d’accès est verrouillé. Veuillez d’abord le déverrouiller.",
+    "description": "Error when a site asks for a passkey while the master password lock is active."
+  },
   "errorNoAllowedPasskey": {
     "message": "Aucune des clés d’accès autorisées n’a été trouvée",
     "description": "Error when no stored passkey is in allowCredentials."

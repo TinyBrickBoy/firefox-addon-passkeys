@@ -150,6 +150,10 @@
       "rpid": { "content": "$1", "example": "github.com" }
     }
   },
+  "errorLocked": {
+    "message": "Der Passkey-Manager ist gesperrt. Bitte zuerst entsperren.",
+    "description": "Error when a site asks for a passkey while the master password lock is active."
+  },
   "errorNoAllowedPasskey": {
     "message": "Keiner der erlaubten Passkeys gefunden",
     "description": "Error when no stored passkey is in allowCredentials."
