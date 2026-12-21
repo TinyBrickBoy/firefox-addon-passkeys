@@ -137,11 +137,10 @@
     }
   },
   "errorNoPasskeyFound": {
-    "message": "No passkey for “$RPID$” – stored: [$STORED$]. Please create a passkey first.",
+    "message": "No passkey stored for “$RPID$”. Please create a passkey first.",
     "description": "Error when no passkey matches the requesting site.",
     "placeholders": {
-      "rpid": { "content": "$1", "example": "example.com" },
-      "stored": { "content": "$2", "example": "example.org, example.net" }
+      "rpid": { "content": "$1", "example": "example.com" }
     }
   },
   "errorPasskeyExists": {
@@ -154,10 +153,6 @@
   "errorNoAllowedPasskey": {
     "message": "None of the allowed passkeys were found",
     "description": "Error when no stored passkey is in allowCredentials."
-  },
-  "listNone": {
-    "message": "(none)",
-    "description": "Placeholder for an empty list of stored passkeys."
   },
 
   "popupBackupButton": {
