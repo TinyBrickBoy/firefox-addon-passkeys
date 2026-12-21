@@ -1,0 +1,15 @@
+{
+  "name": "linux-passkey-manager-e2e",
+  "private": true,
+  "description": "Ende-zu-Ende-Tests des Add-ons in einem echten Firefox",
+  "scripts": {
+    "test": "node run.js"
+  },
+  "dependencies": {
+    "@simplewebauthn/server": "^14.2.1",
+    "puppeteer-core": "^26.3.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

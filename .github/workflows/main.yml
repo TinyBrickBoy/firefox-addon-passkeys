@@ -57,11 +57,41 @@ jobs:
       - name: Changelog-Skript testen
         run: node tests/changelog.test.js
 
+  # ─── Ende-zu-Ende-Tests ──────────────────────────────────────────────────────
+  # Echtes Firefox mit dem Add-on gegen eine lokale Relying Party: Registrieren,
+  # Anmelden, Sicherheit des Dialogs und Update von jeder veröffentlichten
+  # Version, ohne dass Passkeys verloren gehen.
+  e2e:
+    name: E2E tests (Firefox)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Die Migrations-Tests installieren die alten Versionen aus den Tags
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tests/e2e/package-lock.json
+
+      - name: Abhängigkeiten der E2E-Tests installieren
+        working-directory: tests/e2e
+        run: npm ci
+
+      - name: Firefox-Version anzeigen
+        run: firefox --version
+
+      - name: E2E-Tests in Firefox ausführen
+        run: node tests/e2e/run.js
+
   # ─── Build & Artifact ───────────────────────────────────────────────────────
   build:
     name: Build
     runs-on: ubuntu-latest
-    needs: [lint, upgrade]
+    needs: [lint, upgrade, e2e]
     steps:
       - uses: actions/checkout@v4
 
