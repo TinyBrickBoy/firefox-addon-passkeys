@@ -51,6 +51,9 @@ jobs:
       - name: Upgrade von allen Versionen testen
         run: node tests/upgrade.test.js
 
+      - name: Changelog-Skript testen
+        run: node tests/changelog.test.js
+
   # ─── Build & Artifact ───────────────────────────────────────────────────────
   build:
     name: Build
@@ -106,6 +109,10 @@ jobs:
       AMO_API_SECRET: ${{ secrets.AMO_API_SECRET }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Die Release-Notes werden aus den Commits seit dem letzten Tag erzeugt
+          fetch-depth: 0
+          fetch-tags: true
 
       - uses: actions/setup-node@v4
         with:
@@ -128,6 +135,31 @@ jobs:
           test "$(node -p "require('./manifest.json').version")" = "$VERSION"
           echo "version=$VERSION" >> $GITHUB_OUTPUT
 
+      # Release-Notes aus den Commits seit dem vorherigen Versions-Tag
+      # (Conventional Commits: feat, fix, docs, ...). Dasselbe Skript schreibt
+      # später auch CHANGELOG.md auf main.
+      - name: Release-Notes erzeugen
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          {
+            echo "## Linux Passkey Manager v$VERSION"
+            echo
+            node .github/scripts/changelog.js "$GITHUB_REF_NAME" --no-heading
+            echo
+            echo "---"
+            echo
+            echo "Install it from [addons.mozilla.org](https://addons.mozilla.org/firefox/addon/linux-passkey-manager/)."
+            echo "Existing users get the update automatically through Firefox."
+            echo
+            echo "The attached \`.zip\` is the built add-on for manual installation:"
+            echo "open \`about:debugging#/runtime/this-firefox\` in Firefox →"
+            echo "**Load Temporary Add-on**."
+          } > "$RUNNER_TEMP/release-body.md"
+          # Für AMO dieselben Notes als Klartext
+          node .github/scripts/changelog.js "$GITHUB_REF_NAME" --amo-metadata "$RUNNER_TEMP/amo-metadata.json"
+          cat "$RUNNER_TEMP/release-body.md" "$RUNNER_TEMP/amo-metadata.json"
+
       - name: Addon bauen
         run: |
           web-ext build \
@@ -140,6 +172,8 @@ jobs:
       # alle bestehenden Nutzer das Update automatisch über Firefox.
       # Benötigt die Secrets AMO_API_KEY + AMO_API_SECRET
       # (GitHub → Settings → Secrets and variables → Actions).
+      # --amo-metadata hängt die Release-Notes an die neue Version
+      # (version.release_notes der AMO-API, Sprache en-US).
       - name: Bei AMO einreichen
         if: env.AMO_API_KEY != ''
         run: |
@@ -150,28 +184,22 @@ jobs:
             --channel listed \
             --api-key "$AMO_API_KEY" \
             --api-secret "$AMO_API_SECRET" \
-            --approval-timeout 0
+            --approval-timeout 0 \
+            --amo-metadata "$RUNNER_TEMP/amo-metadata.json"
 
       - name: GitHub Release erstellen
         uses: softprops/action-gh-release@v2
         with:
           name: "Linux Passkey Manager v${{ steps.version.outputs.version }}"
-          body: |
-            ## Linux Passkey Manager v${{ steps.version.outputs.version }}
-
-            Installation über [addons.mozilla.org](https://addons.mozilla.org/de/firefox/addon/linux-passkey-manager/).
-            Bestehende Nutzer bekommen das Update automatisch von Firefox.
-
-            Die angehängte `.zip` ist das gebaute Add-on für manuelle Installation:
-            Firefox öffnen → `about:debugging#/runtime/this-firefox` →
-            **Temporäres Add-on laden**.
+          body_path: ${{ runner.temp }}/release-body.md
           files: dist/*.zip
           draft: false
           prerelease: false
 
       # Schreibt die neue Version zurück nach main, damit die manifest.json im
-      # Repository zum letzten Release passt.
-      - name: Version nach main übernehmen
+      # Repository zum letzten Release passt, und trägt die Release-Notes oben
+      # in CHANGELOG.md ein.
+      - name: Version und Changelog nach main übernehmen
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -179,11 +207,13 @@ jobs:
           git fetch origin main
           git checkout -B main origin/main
           sed -i -E "s/(\"version\"[[:space:]]*:[[:space:]]*\")[^\"]*(\")/\1$VERSION\2/" manifest.json
-          if git diff --quiet; then
-            echo "manifest.json steht auf main schon auf $VERSION"
+          node .github/scripts/changelog.js "$GITHUB_REF_NAME" --update CHANGELOG.md
+          git add manifest.json CHANGELOG.md
+          if git diff --cached --quiet; then
+            echo "manifest.json und CHANGELOG.md sind auf main schon auf $VERSION"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "chore: bump version to $VERSION"
-          git push origin main || echo "::warning::Konnte die Version nicht nach main pushen (Branch-Schutz?). Bitte manifest.json von Hand auf $VERSION setzen."
+          git commit -m "chore: bump version to $VERSION"
+          git push origin main || echo "::warning::Konnte Version und Changelog nicht nach main pushen (Branch-Schutz?). Bitte manifest.json von Hand auf $VERSION setzen und CHANGELOG.md ergänzen."
