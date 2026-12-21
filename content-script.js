@@ -128,6 +128,7 @@
     }
     .btn:hover  { opacity: 0.8; }
     .btn:active { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.5; cursor: default; transform: none; }
     .btn-cancel  { background: var(--btn-sec-bg); color: var(--btn-sec-fg); }
     .btn-confirm { background: var(--btn-pri-bg); color: var(--btn-pri-fg); }
   `;
@@ -142,21 +143,37 @@
     'overflow:visible', 'z-index:2147483647',
   ].map(rule => rule + ' !important').join(';');
 
+  // Bricht die offene Anfrage ab, solange das Bestätigungs-Modal offen ist
   let onModalCancel = null;
+  let modalObserver = null;
+
+  // So lange nach dem Öffnen nimmt "Bestätigen" keine Klicks an. Sonst könnte
+  // die Seite das Modal genau dann öffnen, wenn ein Klick des Nutzers ansteht.
+  const CONFIRM_DELAY_MS = 500;
+
+  // Die Seite kann den <dialog> sehen und verändern. Schließt, entfernt oder
+  // verändert sie ihn, gilt das als Abbrechen, nie als Bestätigen.
+  function abortModal() {
+    if (onModalCancel) onModalCancel();
+    else closeModal();
+  }
 
   function createHost() {
-    closeModal();
+    abortModal();
     const dialog = document.createElement('dialog');
     dialog.style.cssText = DIALOG_CSS;
     // Escape schließt das Modal wie "Abbrechen", statt den Dialog nur zu verstecken
     dialog.addEventListener('cancel', (e) => {
       e.preventDefault();
-      if (onModalCancel) onModalCancel();
-      else closeModal();
+      abortModal();
+    });
+    dialog.addEventListener('close', () => {
+      if (activeModal === dialog) abortModal();
     });
     const host = document.createElement('div');
-    host.style.cssText = 'all:initial;display:block;position:absolute;inset:0;';
-    const shadow = host.attachShadow({ mode: 'open' });
+    host.style.cssText = 'all:initial !important;display:block !important;position:absolute !important;inset:0 !important;';
+    // Geschlossen, damit Skripte der Seite nicht an die Buttons kommen
+    const shadow = host.attachShadow({ mode: 'closed' });
     const style = document.createElement('style');
     style.textContent = MODAL_CSS;
     shadow.appendChild(style);
@@ -168,16 +185,50 @@
       dialog.setAttribute('open', '');
     }
     activeModal = dialog;
+
+    // Erst nach showModal() beobachten, das setzt selbst das open-Attribut.
+    // Am Dialog zählt jede Änderung, sonst im Dokument nur, ob er noch drin ist.
+    modalObserver = new MutationObserver((records) => {
+      if (activeModal !== dialog) return;
+      const touched = records.some(r => r.target === dialog || dialog.contains(r.target));
+      if (touched || !dialog.isConnected) abortModal();
+    });
+    modalObserver.observe(dialog, { attributes: true, childList: true, subtree: true });
+    modalObserver.observe(document, { childList: true, subtree: true });
     return shadow;
   }
 
   function closeModal() {
     onModalCancel = null;
-    if (activeModal) {
-      if (activeModal.open) activeModal.close();
-      activeModal.remove();
-      activeModal = null;
+    if (modalObserver) {
+      modalObserver.disconnect();
+      modalObserver = null;
     }
+    if (activeModal) {
+      const dialog = activeModal;
+      activeModal = null;
+      if (dialog.open) dialog.close();
+      dialog.remove();
+    }
+  }
+
+  // Nur echte Eingaben des Nutzers zählen, keine Klicks aus Skripten der Seite
+  function onUserClick(node, handler) {
+    node.addEventListener('click', (e) => {
+      if (!e.isTrusted) return;
+      handler(e);
+    });
+  }
+
+  // Liegt etwas aus der Seite über dem Modal, könnte es den Button verdecken
+  function isCovered() {
+    try {
+      if (document.fullscreenElement) return true;
+      if (document.querySelector(':popover-open')) return true;
+    } catch (err) {
+      // Ältere Browser kennen :popover-open nicht
+    }
+    return false;
   }
 
   function el(tag, className) {
@@ -259,9 +310,20 @@
 
       const cancel = () => { closeModal(); resolve(false); };
       onModalCancel = cancel;
-      btnConfirm.onclick = () => { closeModal(); resolve(true); };
-      btnCancel.onclick  = cancel;
-      backdrop.onclick   = (e) => { if (e.target === backdrop) cancel(); };
+
+      // Nicht vorausgewählt, damit Enter nicht sofort bestätigt
+      btnCancel.focus();
+      btnConfirm.disabled = true;
+      const armedAt = performance.now() + CONFIRM_DELAY_MS;
+      setTimeout(() => { btnConfirm.disabled = false; }, CONFIRM_DELAY_MS);
+
+      onUserClick(btnConfirm, () => {
+        if (performance.now() < armedAt || isCovered()) return;
+        closeModal();
+        resolve(true);
+      });
+      onUserClick(btnCancel, cancel);
+      onUserClick(backdrop, (e) => { if (e.target === backdrop) cancel(); });
     });
   }
 
@@ -285,7 +347,7 @@
     actions.appendChild(btnOk);
     card.appendChild(actions);
 
-    btnOk.onclick   = closeModal;
-    backdrop.onclick = (e) => { if (e.target === backdrop) closeModal(); };
+    onUserClick(btnOk, closeModal);
+    onUserClick(backdrop, (e) => { if (e.target === backdrop) closeModal(); });
   }
 })();
