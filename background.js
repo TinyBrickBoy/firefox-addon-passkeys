@@ -634,6 +634,89 @@ function importPasskeys(imported) {
   });
 }
 
+// ─── Entsperren von einer Webseite aus ───────────────────────────────────────
+
+// Es gibt höchstens ein Entsperr-Fenster zugleich. Weitere Anfragen (auch von
+// Seiten, die es darauf anlegen) bekommen dasselbe Versprechen und holen das
+// Fenster nur nach vorn.
+let unlockPending = null;
+let unlockTarget = null;
+let unlockFinish = null;
+
+// Vault hat keinen removeListener, darum gibt es nur einen festen Listener
+Vault.addListener(mode => {
+  if (mode !== 'locked' && unlockFinish) unlockFinish(true);
+});
+
+function focusUnlockTarget() {
+  if (!unlockTarget) return;
+  unlockTarget.then(target => {
+    if (!target) return;
+    const done = target.kind === 'window'
+      ? browser.windows.update(target.id, { focused: true })
+      : browser.tabs.update(target.id, { active: true });
+    return done;
+  }).catch(() => {});
+}
+
+function requestUnlock(hostname) {
+  if (unlockPending) {
+    focusUnlockTarget();
+    return unlockPending;
+  }
+
+  unlockPending = new Promise(resolve => {
+    let finished = false;
+    let removeWatchers = () => {};
+    let target = null;
+
+    const finish = unlocked => {
+      if (finished) return;
+      finished = true;
+      removeWatchers();
+      unlockPending = null;
+      unlockTarget = null;
+      unlockFinish = null;
+      // Entsperrt über das Popup: ein noch offenes Fenster schließen
+      if (unlocked && target) {
+        const closing = target.kind === 'window'
+          ? browser.windows.remove(target.id)
+          : browser.tabs.remove(target.id);
+        Promise.resolve(closing).catch(() => {});
+      }
+      resolve(unlocked);
+    };
+
+    unlockFinish = finish;
+
+    const url = browser.runtime.getURL('unlock/unlock.html') + '?site=' + encodeURIComponent(hostname);
+    const useWindow = typeof browser.windows !== 'undefined';
+    const opening = useWindow
+      ? browser.windows.create({ type: 'popup', url, width: 380, height: 300 })
+      : browser.tabs.create({ url });
+    unlockTarget = opening.then(created => {
+      target = { kind: useWindow ? 'window' : 'tab', id: created.id };
+      return target;
+    });
+
+    unlockTarget.then(created => {
+      const event = useWindow ? browser.windows.onRemoved : browser.tabs.onRemoved;
+      const onRemoved = id => {
+        if (id !== created.id) return;
+        // Das Fenster schließt sich nach dem Entsperren selbst
+        finish(Vault.status().mode !== 'locked');
+      };
+      event.addListener(onRemoved);
+      removeWatchers = () => event.removeListener(onRemoved);
+      if (finished) removeWatchers();
+    }).catch(err => {
+      console.error('[Passkey] Entsperr-Fenster FEHLER', err);
+      finish(false);
+    });
+  });
+  return unlockPending;
+}
+
 // ─── Message Handler ──────────────────────────────────────────────────────────
 
 async function hasPasskey(options, hostname) {
@@ -669,6 +752,14 @@ function syncVaultError(err) {
 browser.runtime.onMessage.addListener(function (msg, sender) {
   if (msg.action === 'webauthn-check') {
     return hasPasskey(msg.options, msg.hostname);
+  }
+
+  // Content Scripts dürfen nur bitten, das Entsperr-Fenster zu öffnen
+  if (msg.action === 'vault-request-unlock') {
+    return Vault.ready.then(() => {
+      if (Vault.status().mode !== 'locked') return { unlocked: true };
+      return requestUnlock(String(msg.hostname || '')).then(unlocked => ({ unlocked }));
+    });
   }
 
   if (msg.action === 'webauthn-create') {

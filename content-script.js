@@ -22,16 +22,40 @@
     const { type, id, options } = msg;
 
     try {
-      if (type === 'get') {
-        const check = await browser.runtime.sendMessage({
+      // Gesperrter Tresor: erst entsperren lassen, dann den normalen Ablauf
+      // von vorn beginnen. Mehr als zwei Runden gibt es nicht, sonst könnte
+      // eine Seite den Nutzer endlos fragen.
+      let check;
+      for (let round = 0; ; round++) {
+        check = await browser.runtime.sendMessage({
           action: 'webauthn-check',
           options,
           hostname: window.location.hostname,
         });
-        if (!check.found) {
+        if (!check.locked) break;
+
+        // Bedingte Anfragen (Autofill) sollen keinen Dialog öffnen
+        if (msg.mediation === 'conditional' || round >= 2) {
           respond(id, null, { name: 'passthrough' });
           return;
         }
+        const choice = await showLockedModal(window.location.hostname);
+        if (choice !== 'unlock') {
+          respond(id, null, { name: 'passthrough' });
+          return;
+        }
+        const unlock = await browser.runtime.sendMessage({
+          action: 'vault-request-unlock',
+          hostname: window.location.hostname,
+        });
+        if (!unlock || !unlock.unlocked) {
+          respond(id, null, { name: 'passthrough' });
+          return;
+        }
+      }
+      if (type === 'get' && !check.found) {
+        respond(id, null, { name: 'passthrough' });
+        return;
       }
 
       const confirmed = await showModal(type, options);
@@ -324,6 +348,50 @@
       });
       onUserClick(btnCancel, cancel);
       onUserClick(backdrop, (e) => { if (e.target === backdrop) cancel(); });
+    });
+  }
+
+  // ─── Modal "Passkey-Manager ist gesperrt" ──────────────────────────────────
+
+  // Liefert 'unlock' (nur nach echtem Klick) oder 'other'. Escape, Klick daneben
+  // und Eingriffe der Seite zählen wie "Andere Methode verwenden".
+  function showLockedModal(hostname) {
+    return new Promise(function (resolve) {
+      const shadow = createHost();
+      const { backdrop, card } = buildCard(shadow);
+
+      const title = el('div', 'title');
+      title.textContent = t('modalLockedTitle');
+      card.appendChild(title);
+
+      const desc = el('div', 'desc');
+      fillMessage(desc, 'modalLockedMessage', [{ tag: 'strong', text: hostname }]);
+      card.appendChild(desc);
+
+      const actions = el('div', 'actions');
+      const btnOther = el('button', 'btn btn-cancel');
+      btnOther.textContent = t('buttonOtherMethod');
+      const btnUnlock = el('button', 'btn btn-confirm');
+      btnUnlock.textContent = t('buttonUnlock');
+      actions.appendChild(btnOther);
+      actions.appendChild(btnUnlock);
+      card.appendChild(actions);
+
+      const other = () => { closeModal(); resolve('other'); };
+      onModalCancel = other;
+
+      btnOther.focus();
+      btnUnlock.disabled = true;
+      const armedAt = performance.now() + CONFIRM_DELAY_MS;
+      setTimeout(() => { btnUnlock.disabled = false; }, CONFIRM_DELAY_MS);
+
+      onUserClick(btnUnlock, () => {
+        if (performance.now() < armedAt || isCovered()) return;
+        closeModal();
+        resolve('unlock');
+      });
+      onUserClick(btnOther, other);
+      onUserClick(backdrop, (e) => { if (e.target === backdrop) other(); });
     });
   }
 

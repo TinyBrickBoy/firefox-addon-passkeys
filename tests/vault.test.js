@@ -57,7 +57,7 @@ function boot(local) {
 
 // Startet alle Background-Skripte aus dem Manifest (wie Firefox) mit falscher Uhr
 // und nachgebautem Browser. `send` ruft die Nachrichten-Listener auf.
-function bootAll(local, sync = { value: {} }) {
+function bootAll(local, sync = { value: {} }, { windows = true } = {}) {
   const clock = { now: 0, timers: new Map(), nextId: 1 };
   clock.advance = ms => {
     const target = clock.now + ms;
@@ -72,7 +72,9 @@ function bootAll(local, sync = { value: {} }) {
   };
   const listeners = { message: [], changed: [] };
   const intervals = [];
-  const calls = { fetch: [], syncSet: 0 };
+  const calls = { fetch: [], syncSet: 0, windowsCreate: [], windowsUpdate: [], tabsCreate: [], tabsUpdate: [] };
+  const removed = { windows: [], tabs: [] };
+  let nextWindowId = 100;
   const syncArea = storageArea(sync);
   const origSet = syncArea.set;
   syncArea.set = async items => { calls.syncSet++; return origSet(items); };
@@ -83,7 +85,21 @@ function bootAll(local, sync = { value: {} }) {
       onMessage: { addListener: fn => listeners.message.push(fn) },
       getURL: p => 'moz-extension://test/' + p,
     },
+    tabs: {
+      create: async props => { calls.tabsCreate.push(props); return { id: 200 + calls.tabsCreate.length, windowId: 1 }; },
+      update: async (id, props) => { calls.tabsUpdate.push([id, props]); return {}; },
+      remove: async () => {},
+      onRemoved: { addListener: fn => removed.tabs.push(fn), removeListener: fn => { removed.tabs.splice(removed.tabs.indexOf(fn), 1); } },
+    },
   };
+  if (windows) {
+    browser.windows = {
+      create: async props => { calls.windowsCreate.push(props); return { id: nextWindowId++ }; },
+      update: async (id, props) => { calls.windowsUpdate.push([id, props]); return {}; },
+      remove: async () => {},
+      onRemoved: { addListener: fn => removed.windows.push(fn), removeListener: fn => { removed.windows.splice(removed.windows.indexOf(fn), 1); } },
+    };
+  }
   const ctx = vm.createContext({
     browser, crypto, TextEncoder, TextDecoder, btoa, atob, DOMException, structuredClone,
     unescape, encodeURIComponent,
@@ -112,7 +128,7 @@ function bootAll(local, sync = { value: {} }) {
     }
     return Promise.resolve(undefined);
   };
-  return { ctx, Vault: vm.runInContext('Vault', ctx), clock, send, listeners, intervals, calls };
+  return { ctx, Vault: vm.runInContext('Vault', ctx), clock, send, listeners, intervals, calls, removed };
 }
 
 // Wartet, bis eine Bedingung gilt (die Hintergrund-Skripte arbeiten asynchron)
@@ -493,6 +509,76 @@ test('Übrig gebliebene Klartext-Schlüssel werden beim Entsperren übernommen',
   same(passkeys.map(p => p.rpId).sort(), ['a.com', 'b.com']);
   assert.strictEqual(syncSettings.serverUrl, 'https://alt.example');
   assert.ok(local.value.vault);
+});
+
+// Gesperrten Zustand mit Passwort herstellen und neu starten
+async function lockedBoot(opts) {
+  const local = { value: {} };
+  const first = bootAll(local);
+  await first.Vault.ready;
+  await first.Vault.setPassword(PASSWORD);
+  const second = bootAll(local, { value: {} }, opts);
+  await second.Vault.ready;
+  assert.strictEqual(second.Vault.status().mode, 'locked');
+  return second;
+}
+
+const CONTENT = 'https://example.org/';
+
+test('concurrent unlock requests share one window', async () => {
+  const app = await lockedBoot();
+  const a = app.send({ action: 'vault-request-unlock', hostname: 'example.org' }, CONTENT);
+  const b = app.send({ action: 'vault-request-unlock', hostname: 'example.org' }, CONTENT);
+  await waitFor(() => app.calls.windowsCreate.length >= 1);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.strictEqual(app.calls.windowsCreate.length, 1);
+  same(app.calls.windowsCreate[0], {
+    type: 'popup', url: 'moz-extension://test/unlock/unlock.html?site=example.org', width: 380, height: 300,
+  });
+  // Die zweite Anfrage holt das vorhandene Fenster nach vorn
+  assert.strictEqual(app.calls.windowsUpdate.length, 1);
+  assert.strictEqual(app.calls.windowsUpdate[0][0], 100);
+  same(await app.send({ action: 'vault-unlock', password: PASSWORD }), { ok: true });
+  same(await a, { unlocked: true });
+  same(await b, { unlocked: true });
+});
+
+test('closing the unlock window resolves false', async () => {
+  const app = await lockedBoot();
+  const a = app.send({ action: 'vault-request-unlock', hostname: 'example.org' }, CONTENT);
+  await waitFor(() => app.calls.windowsCreate.length === 1);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  app.removed.windows.slice().forEach(fn => fn(100));
+  same(await a, { unlocked: false });
+  const b = app.send({ action: 'vault-request-unlock', hostname: 'example.org' }, CONTENT);
+  await waitFor(() => app.calls.windowsCreate.length === 2);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  app.removed.windows.slice().forEach(fn => fn(101));
+  same(await b, { unlocked: false });
+});
+
+test('android fallback uses a tab', async () => {
+  const app = await lockedBoot({ windows: false });
+  const a = app.send({ action: 'vault-request-unlock', hostname: 'example.org' }, CONTENT);
+  await waitFor(() => app.calls.tabsCreate.length === 1);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  same(app.calls.tabsCreate[0], { url: 'moz-extension://test/unlock/unlock.html?site=example.org' });
+  app.removed.tabs.slice().forEach(fn => fn(201));
+  same(await a, { unlocked: false });
+});
+
+test('unlock request is a no-op when not locked and escapes the site', async () => {
+  const plain = bootAll({ value: {} });
+  await plain.Vault.ready;
+  same(await plain.send({ action: 'vault-request-unlock', hostname: 'example.org' }, CONTENT), { unlocked: true });
+  assert.strictEqual(plain.calls.windowsCreate.length, 0);
+
+  const app = await lockedBoot();
+  const a = app.send({ action: 'vault-request-unlock', hostname: 'a&b=c#x' }, CONTENT);
+  await waitFor(() => app.calls.windowsCreate.length === 1);
+  assert.ok(app.calls.windowsCreate[0].url.endsWith('?site=a%26b%3Dc%23x'));
+  await app.send({ action: 'vault-unlock', password: PASSWORD });
+  await a;
 });
 
 (async () => {

@@ -392,5 +392,44 @@
   "backupErrorWrongPassword": {
     "message": "Falsches Passwort oder beschädigte Datei.",
     "description": "Error when decryption fails."
+  },
+
+  "modalLockedTitle": {
+    "message": "Passkey-Manager ist gesperrt",
+    "description": "Title of the dialog shown when a site asks for a passkey while the vault is locked."
+  },
+  "modalLockedMessage": {
+    "message": "$SITE$ möchte einen Passkey verwenden, aber der Passkey-Manager ist gesperrt. Entsperre ihn, um fortzufahren.",
+    "description": "Body of the locked dialog.",
+    "placeholders": {
+      "site": { "content": "$1", "example": "example.com" }
+    }
+  },
+  "buttonOtherMethod": {
+    "message": "Andere Methode verwenden",
+    "description": "Button that hands the request back to the browser."
+  },
+  "buttonUnlock": {
+    "message": "Entsperren",
+    "description": "Button that opens the unlock window and the submit button of the unlock page."
+  },
+  "unlockTitle": {
+    "message": "Passkey-Manager entsperren",
+    "description": "Title of the unlock window."
+  },
+  "unlockSiteMessage": {
+    "message": "Angefragt von $SITE$",
+    "description": "Shows which site asked for a passkey on the unlock page.",
+    "placeholders": {
+      "site": { "content": "$1", "example": "example.com" }
+    }
+  },
+  "unlockPasswordLabel": {
+    "message": "Master-Passwort",
+    "description": "Label of the master password field on the unlock page."
+  },
+  "unlockErrorWrongPassword": {
+    "message": "Falsches Passwort.",
+    "description": "Error on the unlock page when the password is wrong."
   }
 }

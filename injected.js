@@ -48,7 +48,8 @@
     if (msg.error && msg.error.name === 'passthrough') {
       // Kein Passkey gespeichert → original Browser-Flow
       const origOptions = entry.options;
-      originalGet(origOptions).then(entry.resolve).catch(entry.reject);
+      const original = entry.type === 'create' ? originalCreate : originalGet;
+      original(origOptions).then(entry.resolve).catch(entry.reject);
     } else if (msg.error) {
       entry.reject(new DOMException(msg.error.message || t('errorPasskey'), msg.error.name || 'NotAllowedError'));
     } else {
@@ -190,11 +191,12 @@
 
     return new Promise(function (resolve, reject) {
       const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
-      pending.set(id, { resolve, reject, options });
+      pending.set(id, { resolve, reject, options, type: 'create' });
 
       window.postMessage({
         _passkeyAddon: 'request',
         type: 'create',
+        mediation: options.mediation || null,
         id,
         options: serializeOptions(options.publicKey),
       }, '*');
@@ -214,11 +216,12 @@
 
     return new Promise(function (resolve, reject) {
       const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
-      pending.set(id, { resolve, reject, options });
+      pending.set(id, { resolve, reject, options, type: 'get' });
 
       window.postMessage({
         _passkeyAddon: 'request',
         type: 'get',
+        mediation: options.mediation || null,
         id,
         options: serializeOptions(options.publicKey),
       }, '*');
