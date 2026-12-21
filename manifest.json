@@ -10,21 +10,12 @@
     "<all_urls>"
   ],
   "background": {
-    "scripts": [
-      "lib/backup-crypto.js",
-      "background.js",
-      "sync.js",
-      "firefox-sync.js"
-    ]
+    "scripts": ["lib/backup-crypto.js", "background.js", "sync.js", "firefox-sync.js"]
   },
   "content_scripts": [
     {
-      "matches": [
-        "<all_urls>"
-      ],
-      "js": [
-        "content-script.js"
-      ],
+      "matches": ["<all_urls>"],
+      "js": ["content-script.js"],
       "run_at": "document_start",
       "all_frames": true
     }
@@ -37,9 +28,7 @@
       "96": "icons/icon-96.png"
     }
   },
-  "web_accessible_resources": [
-    "injected.js"
-  ],
+  "web_accessible_resources": ["injected.js"],
   "icons": {
     "48": "icons/icon-48.png",
     "96": "icons/icon-96.png"
@@ -49,9 +38,7 @@
       "id": "linux-passkey-manager@tinybrickboy",
       "strict_min_version": "140.0",
       "data_collection_permissions": {
-        "required": [
-          "none"
-        ],
+        "required": ["none"],
         "optional": []
       }
     },
