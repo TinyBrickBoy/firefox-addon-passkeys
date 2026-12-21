@@ -22,7 +22,7 @@ function storageArea(data) {
       for (const key of [].concat(keys)) if (key in data.value) out[key] = structuredClone(data.value[key]);
       return out;
     },
-    async set(items) { Object.assign(data.value, structuredClone(items)); },
+    async set(items) { if (data.beforeSet) data.beforeSet(); Object.assign(data.value, structuredClone(items)); },
     async remove(keys) { for (const key of [].concat(keys)) delete data.value[key]; },
   };
 }
@@ -227,6 +227,74 @@ test('Übrig gebliebene Klartext-Schlüssel', async () => {
   await Vault.clearPlainLeftovers();
   same(await Vault.plainLeftovers(), {});
   assert.deepStrictEqual(Object.keys(local.value).sort(), ['vault']);
+});
+
+// Wartet, bis ein gestarteter Vorgang in der PBKDF2-Ableitung steckt
+const midDerive = () => new Promise(resolve => setImmediate(resolve));
+
+test('Sperren während Passwortwechsel verliert keine Daten', async () => {
+  const local = { value: sample() };
+  const { Vault } = boot(local);
+  await Vault.ready;
+  await Vault.setPassword(PASSWORD);
+  const before = JSON.stringify(local.value);
+  const change = Vault.setPassword('neuespasswort1', PASSWORD);
+  await midDerive();
+  Vault.lock();
+  await rejectsWith(change, 'locked');
+  assert.strictEqual(JSON.stringify(local.value), before);
+  assert.strictEqual(Vault.status().mode, 'locked');
+  await Vault.unlock(PASSWORD);
+  same(await Vault.get('passkeys'), { passkeys: sample().passkeys });
+});
+
+test('Sperren beim Schreiben des neuen Tresors bleibt gesperrt', async () => {
+  const local = { value: sample() };
+  const { Vault } = boot(local);
+  await Vault.ready;
+  await Vault.setPassword(PASSWORD);
+  local.beforeSet = () => { local.beforeSet = null; Vault.lock(); };
+  await Vault.setPassword('neuespasswort1', PASSWORD);
+  assert.strictEqual(Vault.status().mode, 'locked');
+  await rejectsWith(Vault.get('passkeys'), 'locked');
+  await Vault.unlock('neuespasswort1');
+  same(await Vault.get('passkeys'), { passkeys: sample().passkeys });
+});
+
+test('Sperren während set lässt keine Daten im Speicher', async () => {
+  const local = { value: sample() };
+  const { Vault } = boot(local);
+  await Vault.ready;
+  await Vault.setPassword(PASSWORD);
+  local.beforeSet = () => { local.beforeSet = null; Vault.lock(); };
+  await Vault.set({ syncState: { etag: 'neu' } });
+  assert.strictEqual(Vault.status().mode, 'locked');
+  await rejectsWith(Vault.get('syncState'), 'locked');
+  await Vault.unlock(PASSWORD);
+  same(await Vault.get('syncState'), { syncState: { etag: 'neu' } });
+});
+
+test('Sperren während removePassword: läuft zu Ende, nichts geht verloren', async () => {
+  const local = { value: sample() };
+  const { Vault } = boot(local);
+  await Vault.ready;
+  await Vault.setPassword(PASSWORD);
+  const removal = Vault.removePassword(PASSWORD);
+  await midDerive();
+  Vault.lock();
+  await removal;
+  assert.strictEqual(Vault.status().mode, 'plain');
+  assert.deepStrictEqual(local.value, sample());
+});
+
+test('Auto-Lock nur 0, 5, 15 oder 60', async () => {
+  const local = { value: { lockSettings: { autoLockMinutes: 7 } } };
+  const { Vault } = boot(local);
+  await Vault.ready;
+  assert.strictEqual(Vault.status().autoLockMinutes, 15);
+  for (const bad of [7, -1, NaN, '5', null]) await rejectsWith(Vault.setAutoLock(bad), 'invalid');
+  await Vault.setAutoLock(60);
+  assert.strictEqual(Vault.status().autoLockMinutes, 60);
 });
 
 (async () => {
