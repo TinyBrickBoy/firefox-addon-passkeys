@@ -51,6 +51,9 @@ jobs:
       - name: Upgrade von allen Versionen testen
         run: node tests/upgrade.test.js
 
+      - name: rpId-Prüfung testen
+        run: node tests/rpid.test.js
+
       - name: Changelog-Skript testen
         run: node tests/changelog.test.js
 
