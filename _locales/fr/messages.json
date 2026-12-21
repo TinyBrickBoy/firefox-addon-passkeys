@@ -137,11 +137,10 @@
     }
   },
   "errorNoPasskeyFound": {
-    "message": "Aucune clé d’accès pour « $RPID$ » – enregistrées : [$STORED$]. Veuillez d’abord créer une clé d’accès.",
+    "message": "Aucune clé d’accès enregistrée pour « $RPID$ ». Veuillez d’abord créer une clé d’accès.",
     "description": "Error when no passkey matches the requesting site.",
     "placeholders": {
-      "rpid": { "content": "$1", "example": "example.com" },
-      "stored": { "content": "$2", "example": "example.org, example.net" }
+      "rpid": { "content": "$1", "example": "example.com" }
     }
   },
   "errorPasskeyExists": {
@@ -154,10 +153,6 @@
   "errorNoAllowedPasskey": {
     "message": "Aucune des clés d’accès autorisées n’a été trouvée",
     "description": "Error when no stored passkey is in allowCredentials."
-  },
-  "listNone": {
-    "message": "(aucune)",
-    "description": "Placeholder for an empty list of stored passkeys."
   },
 
   "popupBackupButton": {

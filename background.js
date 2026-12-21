@@ -205,20 +205,43 @@ async function buildAuthData(rpId, flags, counter, credentialId, publicKeyRaw) {
   }
 }
 
+// ─── rpId-Prüfung ────────────────────────────────────────────────────────────
+
+/**
+ * Prüft, ob eine Seite auf `hostname` Passkeys für `rpId` benutzen darf: Die
+ * rpId muss die Domain der Seite selbst oder eine ihrer übergeordneten Domains
+ * sein (wie bei WebAuthn). Eine Public-Suffix-Liste gibt es hier nicht, nur
+ * einzelne Labels wie "com" sind als übergeordnete Domain ausgeschlossen.
+ */
+function isValidRpId(rpId, hostname) {
+  if (typeof rpId !== 'string' || typeof hostname !== 'string') return false;
+  if (rpId === '' || hostname === '') return false;
+  rpId = rpId.toLowerCase();
+  hostname = hostname.toLowerCase();
+  if (rpId === hostname) return true;
+  return rpId.includes('.') && hostname.endsWith('.' + rpId);
+}
+
+/** Liefert die angefragte rpId in Kleinbuchstaben oder wirft einen SecurityError. */
+function requireValidRpId(rpId, hostname) {
+  if (!isValidRpId(rpId, hostname)) {
+    throw new DOMException(t('errorInvalidRpId', String(rpId), String(hostname)), 'SecurityError');
+  }
+  return rpId.toLowerCase();
+}
+
+/** Passkeys, die genau zur geprüften rpId gehören. */
+function passkeysFor(passkeys, rpId) {
+  return passkeys.filter(pk => typeof pk.rpId === 'string' && pk.rpId.toLowerCase() === rpId);
+}
+
 // ─── Passkey-Registrierung ───────────────────────────────────────────────────
 
 async function handleCreate(options, origin, hostname) {
   const opts = deserializeOptions(options);
 
-  const rpId = (opts.rp && opts.rp.id) ? opts.rp.id : hostname;
-
   // Sicherheit: rpId muss zur aktuellen Domain gehören
-  if (rpId !== hostname && !hostname.endsWith('.' + rpId)) {
-    throw new DOMException(
-      t('errorInvalidRpId', rpId, hostname),
-      'SecurityError'
-    );
-  }
+  const rpId = requireValidRpId((opts.rp && opts.rp.id) ? opts.rp.id : hostname, hostname);
 
   // Gibt es für diese Seite schon einen der ausgeschlossenen Passkeys, wird kein
   // zweiter angelegt. Die Seite zeigt dann, dass der Passkey schon existiert.
@@ -230,7 +253,7 @@ async function handleCreate(options, origin, hostname) {
     .map(id => base64urlEncode(Array.from(id)));
   if (excluded.length > 0) {
     const passkeys = await loadPasskeys();
-    if (passkeys.some(pk => pk.rpId === rpId && excluded.includes(pk.credentialId))) {
+    if (passkeysFor(passkeys, rpId).some(pk => excluded.includes(pk.credentialId))) {
       throw new DOMException(t('errorPasskeyExists', rpId), 'InvalidStateError');
     }
   }
@@ -315,37 +338,17 @@ async function handleCreate(options, origin, hostname) {
 async function handleGet(options, origin, hostname) {
   const opts = deserializeOptions(options);
 
-  const rpId = opts.rpId || hostname;
+  // Sicherheit: Eine Seite darf nur Passkeys ihrer eigenen Domain benutzen
+  const rpId = requireValidRpId(opts.rpId || hostname, hostname);
   const challenge = deserializeBuffer(opts.challenge);
 
-  const passkeys = await loadPasskeys();
-  // Exakter Treffer zuerst, dann rpId als Domain-Suffix (z.B. "example.com" für "www.example.com")
-  console.log('[Passkey] Suche für rpId=' + rpId + ' hostname=' + hostname +
-    ' | Gespeichert: ' + passkeys.map(p => p.rpId).join(', ') || '(keine)');
-
-  let candidates = passkeys.filter(pk => pk.rpId === rpId);
+  // Nur exakte Treffer: Die Signatur enthält den Hash der angefragten rpId, ein
+  // Passkey einer anderen (Sub-)Domain würde vom Server ohnehin abgelehnt.
+  const candidates = passkeysFor(await loadPasskeys(), rpId);
 
   if (candidates.length === 0) {
-    candidates = passkeys.filter(pk =>
-      hostname.endsWith('.' + pk.rpId) || pk.rpId.endsWith('.' + hostname)
-    );
-  }
-
-  // Letzter Versuch: auch nach opts.rpId direkt suchen falls hostname abweicht
-  if (candidates.length === 0 && opts.rpId && opts.rpId !== hostname) {
-    candidates = passkeys.filter(pk =>
-      pk.rpId === opts.rpId ||
-      opts.rpId.endsWith('.' + pk.rpId) ||
-      pk.rpId.endsWith('.' + opts.rpId)
-    );
-  }
-
-  if (candidates.length === 0) {
-    const stored = passkeys.map(p => p.rpId).join(', ') || t('listNone');
-    throw new DOMException(
-      t('errorNoPasskeyFound', rpId, stored),
-      'NotAllowedError'
-    );
+    // Keine Liste anderer Domains zurückgeben, die Meldung sieht die Seite
+    throw new DOMException(t('errorNoPasskeyFound', rpId), 'NotAllowedError');
   }
 
   // Wenn allowCredentials angegeben, nur diese verwenden
@@ -584,16 +587,10 @@ function importPasskeys(imported) {
 async function hasPasskey(options, hostname) {
   const opts = deserializeOptions(options);
   const rpId = opts.rpId || hostname;
+  // Fremde rpId: nichts verraten, Firefox lehnt die Anfrage dann selbst ab
+  if (!isValidRpId(rpId, hostname)) return { found: false };
   const passkeys = await loadPasskeys();
-  const found =
-    passkeys.some(pk => pk.rpId === rpId) ||
-    passkeys.some(pk => hostname.endsWith('.' + pk.rpId) || pk.rpId.endsWith('.' + hostname)) ||
-    (opts.rpId && passkeys.some(pk =>
-      pk.rpId === opts.rpId ||
-      opts.rpId.endsWith('.' + pk.rpId) ||
-      pk.rpId.endsWith('.' + opts.rpId)
-    ));
-  return { found: !!found };
+  return { found: passkeysFor(passkeys, rpId.toLowerCase()).length > 0 };
 }
 
 /** Verteilt eingehende Runtime-Nachrichten an die passende Aktion. */
