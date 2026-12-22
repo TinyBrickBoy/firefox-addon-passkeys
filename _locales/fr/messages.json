@@ -431,5 +431,132 @@
   "unlockErrorWrongPassword": {
     "message": "Mot de passe incorrect.",
     "description": "Error on the unlock page when the password is wrong."
+  },
+  "popupLockButton": {
+    "message": "Verrouiller",
+    "description": "Button in the popup that locks the passkey manager."
+  },
+  "popupLockedTitle": {
+    "message": "Le gestionnaire de passkeys est verrouillé",
+    "description": "Heading of the popup while the vault is locked."
+  },
+  "vaultTitle": {
+    "message": "Mot de passe principal",
+    "description": "Title of the master password section."
+  },
+  "vaultStatePlain": {
+    "message": "Aucun mot de passe principal n'est défini. Vos passkeys sont stockés sans chiffrement dans ce profil de navigateur.",
+    "description": "State line: no master password set."
+  },
+  "vaultStateUnlocked": {
+    "message": "Protégé par un mot de passe principal. Actuellement déverrouillé.",
+    "description": "State line: vault unlocked."
+  },
+  "vaultStateLocked": {
+    "message": "Protégé par un mot de passe principal. Actuellement verrouillé.",
+    "description": "State line: vault locked."
+  },
+  "vaultSetHint": {
+    "message": "Le mot de passe principal chiffre vos passkeys et paramètres de synchronisation dans ce navigateur. Si vous l'oubliez, il est impossible de le récupérer. Seule une synchronisation ou un fichier de sauvegarde peut restaurer vos données.",
+    "description": "Warning when setting a master password."
+  },
+  "vaultNewPasswordLabel": {
+    "message": "Nouveau mot de passe principal",
+    "description": "Label of the new master password field."
+  },
+  "vaultNewPasswordConfirmLabel": {
+    "message": "Répéter le nouveau mot de passe principal",
+    "description": "Label of the confirmation field for the new master password."
+  },
+  "vaultCurrentPasswordLabel": {
+    "message": "Mot de passe principal actuel",
+    "description": "Label of the current master password field."
+  },
+  "vaultSetButton": {
+    "message": "Définir le mot de passe",
+    "description": "Button that sets the master password."
+  },
+  "vaultSetDone": {
+    "message": "Mot de passe principal défini.",
+    "description": "Status after setting the master password."
+  },
+  "vaultChangeTitle": {
+    "message": "Changer le mot de passe",
+    "description": "Subheading for changing the master password."
+  },
+  "vaultChangeButton": {
+    "message": "Changer le mot de passe",
+    "description": "Button that changes the master password."
+  },
+  "vaultChangeDone": {
+    "message": "Mot de passe principal modifié.",
+    "description": "Status after changing the master password."
+  },
+  "vaultRemoveTitle": {
+    "message": "Supprimer le mot de passe",
+    "description": "Subheading for removing the master password."
+  },
+  "vaultRemoveHint": {
+    "message": "Vos passkeys seront de nouveau stockés sans chiffrement.",
+    "description": "Hint for removing the master password."
+  },
+  "vaultRemoveButton": {
+    "message": "Supprimer le mot de passe",
+    "description": "Button that removes the master password."
+  },
+  "vaultRemoveDone": {
+    "message": "Mot de passe principal supprimé.",
+    "description": "Status after removing the master password."
+  },
+  "vaultAutoLockLabel": {
+    "message": "Verrouiller automatiquement",
+    "description": "Label of the auto-lock select."
+  },
+  "vaultAutoLockNever": {
+    "message": "Jamais",
+    "description": "Auto-lock option: never."
+  },
+  "vaultAutoLockMinutes": {
+    "message": "Après $N$ minutes",
+    "description": "Auto-lock option with a number of minutes.",
+    "placeholders": {
+      "n": { "content": "$1", "example": "5" }
+    }
+  },
+  "vaultAutoLockSaved": {
+    "message": "Enregistré.",
+    "description": "Status after saving the auto-lock setting."
+  },
+  "vaultLockNow": {
+    "message": "Verrouiller maintenant",
+    "description": "Button that locks the vault right now."
+  },
+  "vaultLockedHint": {
+    "message": "Déverrouillez le gestionnaire de passkeys pour utiliser la synchronisation, l'export et l'import.",
+    "description": "Hint on the locked state of the settings page."
+  },
+  "vaultUnlockFirst": {
+    "message": "Déverrouillez d'abord.",
+    "description": "Hint on sections that are disabled while locked."
+  },
+  "vaultForgot": {
+    "message": "Mot de passe oublié ?",
+    "description": "Heading of the reset section."
+  },
+  "vaultResetButton": {
+    "message": "Réinitialiser",
+    "description": "Button that starts the reset."
+  },
+  "vaultResetWarning": {
+    "message": "Cela supprime tous les passkeys stockés localement dans ce navigateur et tous les paramètres de synchronisation. Les données déjà présentes sur le serveur de synchronisation ou dans Firefox Sync sont conservées ; vous pourrez les restaurer ensuite avec votre mot de passe de synchronisation. Cette action est irréversible.",
+    "description": "Warning before the reset."
+  },
+  "vaultResetConfirmButton": {
+    "message": "Supprimer les données locales et réinitialiser",
+    "description": "Button that confirms the reset."
+  },
+  "vaultResetDone": {
+    "message": "Réinitialisation effectuée. Aucun mot de passe principal n'est défini.",
+    "description": "Status after the reset."
   }
 }

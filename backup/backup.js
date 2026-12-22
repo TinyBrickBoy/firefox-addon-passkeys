@@ -22,8 +22,9 @@ function setStatus(el, text, kind) {
 }
 
 async function updateExportHint() {
-  const { passkeys } = await browser.runtime.sendMessage({ action: 'list-passkeys' });
-  $('export-hint').textContent = t('backupExportHint', passkeys.length);
+  const res = await browser.runtime.sendMessage({ action: 'list-passkeys' });
+  if (res.error === 'locked') { refreshVault(); return; }
+  $('export-hint').textContent = t('backupExportHint', res.passkeys.length);
 }
 
 function download(filename, text) {
@@ -56,7 +57,12 @@ $('export-form').addEventListener('submit', async (e) => {
 
   button.disabled = true;
   try {
-    const { passkeys } = await browser.runtime.sendMessage({ action: 'list-passkeys' });
+    const listed = await browser.runtime.sendMessage({ action: 'list-passkeys' });
+    if (listed.error === 'locked') {
+      refreshVault();
+      throw new Error(t('errorLocked'));
+    }
+    const { passkeys } = listed;
     if (!passkeys.length) {
       setStatus(status, t('backupErrorNoPasskeys'), 'error');
       return;
@@ -101,6 +107,10 @@ $('import-form').addEventListener('submit', async (e) => {
       throw new Error(cryptoErrorMessage(err));
     }
     const result = await browser.runtime.sendMessage({ action: 'import-passkeys', passkeys });
+    if (result.error === 'locked') {
+      refreshVault();
+      throw new Error(t('errorLocked'));
+    }
     if (result.error) throw new Error(result.error);
     e.target.reset();
     setStatus(status, t('backupImportDone', result.added, result.updated, result.skipped), 'ok');
@@ -160,6 +170,10 @@ async function syncAction(button, message, status = $('sync-status'), render = r
   setStatus(status, t('syncRunning'));
   try {
     const settings = await browser.runtime.sendMessage(message);
+    if (settings && settings.error === 'locked') {
+      refreshVault();
+      throw new Error(t('errorLocked'));
+    }
     render(settings);
     setStatus(status, '');
     updateExportHint();
@@ -187,7 +201,6 @@ $('sync-form').addEventListener('submit', (e) => {
 $('sync-now').onclick = (e) => syncAction(e.currentTarget, { action: 'sync-now' });
 $('sync-disable').onclick = (e) => syncAction(e.currentTarget, { action: 'sync-disable' });
 
-browser.runtime.sendMessage({ action: 'sync-get-settings' }).then(renderSync);
 
 // ─── Firefox Sync ─────────────────────────────────────────────────────────────
 
@@ -216,5 +229,147 @@ $('fxsync-form').addEventListener('submit', (e) => {
 $('fxsync-now').onclick = (e) => fxSyncAction(e.currentTarget, { action: 'fxsync-now' });
 $('fxsync-disable').onclick = (e) => fxSyncAction(e.currentTarget, { action: 'fxsync-disable' });
 
-browser.runtime.sendMessage({ action: 'fxsync-get-settings' }).then(renderFxSync);
-updateExportHint();
+/** Lädt die Einstellungen der Sync-Sektionen und die Passkey-Anzahl (nur entsperrt). */
+async function loadSections() {
+  const [nc, fx] = await Promise.all([
+    browser.runtime.sendMessage({ action: 'sync-get-settings' }),
+    browser.runtime.sendMessage({ action: 'fxsync-get-settings' }),
+  ]);
+  if (nc.error || fx.error) { refreshVault(); return; }
+  renderSync(nc);
+  renderFxSync(fx);
+  updateExportHint();
+}
+
+// ─── Master-Passwort ──────────────────────────────────────────────────────────
+
+const AUTO_LOCK_CHOICES = [0, 5, 15, 60];
+let vaultMode = null;
+
+// Auto-Lock-Auswahl einmalig aufbauen
+for (const minutes of AUTO_LOCK_CHOICES) {
+  const option = document.createElement('option');
+  option.value = String(minutes);
+  option.textContent = minutes === 0 ? t('vaultAutoLockNever') : t('vaultAutoLockMinutes', minutes);
+  $('vault-autolock').appendChild(option);
+}
+
+/** Meldung zu einem Fehlercode des Tresors. */
+function vaultErrorMessage(code) {
+  if (code === 'wrong-password') return t('unlockErrorWrongPassword');
+  if (code === 'password-short') return t('backupErrorPasswordShort', MIN_PASSWORD_LENGTH);
+  if (code === 'locked') return t('errorLocked');
+  return t('errorUnknown');
+}
+
+/** Sperrt die Sektionen für Sync, Export und Import, solange der Tresor gesperrt ist. */
+function applyLockState(locked) {
+  document.querySelectorAll('section[data-needs-unlock]').forEach(section => {
+    section.classList.toggle('is-locked', locked);
+    section.querySelector('.locked-hint').classList.toggle('hidden', !locked);
+    section.querySelectorAll('input, button, select').forEach(el => { el.disabled = locked; });
+  });
+}
+
+/** Zeigt je nach Zustand des Tresors die passenden Formulare. */
+function renderVault(status) {
+  const previous = vaultMode;
+  vaultMode = status.mode;
+  $('vault-plain').classList.toggle('hidden', status.mode !== 'plain');
+  $('vault-unlocked').classList.toggle('hidden', status.mode !== 'unlocked');
+  $('vault-locked').classList.toggle('hidden', status.mode !== 'locked');
+  $('vault-reset-confirm').classList.add('hidden');
+  $('vault-reset-start').classList.remove('hidden');
+  const state = $('vault-state');
+  state.textContent = t({ plain: 'vaultStatePlain', unlocked: 'vaultStateUnlocked', locked: 'vaultStateLocked' }[status.mode]);
+  state.className = 'sync-state' + (status.mode === 'unlocked' ? ' ok' : '');
+  $('vault-autolock').value = String(status.autoLockMinutes ?? 0);
+  applyLockState(status.mode === 'locked');
+  // Entsperrt, zurückgesetzt oder Passwort entfernt: Inhalte der Sektionen neu laden
+  if (status.mode !== 'locked' && previous !== status.mode) loadSections();
+}
+
+async function refreshVault() {
+  renderVault(await browser.runtime.sendMessage({ action: 'vault-status' }));
+}
+
+/** Schickt eine Tresor-Aktion, zeigt Fehler im Status und rendert den Zustand neu. */
+async function vaultAction(button, message, doneKey, form) {
+  const status = $('vault-status');
+  button.disabled = true;
+  setStatus(status, '');
+  try {
+    const res = await browser.runtime.sendMessage(message);
+    if (res && res.error) {
+      setStatus(status, vaultErrorMessage(res.error), 'error');
+      return false;
+    }
+    if (form) form.reset();
+    await refreshVault();
+    setStatus(status, doneKey ? t(doneKey) : '', doneKey ? 'ok' : '');
+    return true;
+  } catch (err) {
+    setStatus(status, err.message || String(err), 'error');
+    return false;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function checkNewPassword(password, confirm) {
+  const status = $('vault-status');
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    setStatus(status, t('backupErrorPasswordShort', MIN_PASSWORD_LENGTH), 'error');
+    return false;
+  }
+  if (password !== confirm) {
+    setStatus(status, t('backupErrorPasswordMismatch'), 'error');
+    return false;
+  }
+  return true;
+}
+
+$('vault-set-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (!checkNewPassword($('vault-set-password').value, $('vault-set-confirm').value)) return;
+  vaultAction(e.submitter, { action: 'vault-set-password', password: $('vault-set-password').value }, 'vaultSetDone', e.target);
+});
+
+$('vault-change-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (!checkNewPassword($('vault-change-new').value, $('vault-change-confirm').value)) return;
+  vaultAction(e.submitter, {
+    action: 'vault-set-password',
+    password: $('vault-change-new').value,
+    currentPassword: $('vault-change-current').value,
+  }, 'vaultChangeDone', e.target);
+});
+
+$('vault-remove-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  vaultAction(e.submitter, { action: 'vault-remove-password', currentPassword: $('vault-remove-current').value }, 'vaultRemoveDone', e.target);
+});
+
+$('vault-autolock').addEventListener('change', (e) => {
+  vaultAction(e.target, { action: 'vault-set-autolock', minutes: Number(e.target.value) }, 'vaultAutoLockSaved');
+});
+
+$('vault-lock-now').onclick = (e) => vaultAction(e.currentTarget, { action: 'vault-lock' });
+
+$('vault-unlock-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  vaultAction(e.submitter, { action: 'vault-unlock', password: $('vault-unlock-password').value }, null, e.target);
+});
+
+// Zurücksetzen braucht eine zweite, ausdrückliche Bestätigung in der Seite
+$('vault-reset-start').onclick = (e) => {
+  e.currentTarget.classList.add('hidden');
+  $('vault-reset-confirm').classList.remove('hidden');
+};
+$('vault-reset-cancel').onclick = () => {
+  $('vault-reset-confirm').classList.add('hidden');
+  $('vault-reset-start').classList.remove('hidden');
+};
+$('vault-reset-do').onclick = (e) => vaultAction(e.currentTarget, { action: 'vault-reset' }, 'vaultResetDone');
+
+refreshVault();

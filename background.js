@@ -585,9 +585,10 @@ Vault.ready
   .then(() => (Vault.status().mode === 'locked' ? null : migrateStore()))
   .catch(err => console.error('[Passkey] Migration FEHLER', err));
 
-// Nach dem Entsperren: Klartext-Reste (z. B. von 1.2.x nach einem Downgrade) in
-// den Tresor übernehmen, migrieren und aufgeschobene Syncs nachholen
-async function onVaultUnlocked() {
+// Klartext-Reste (z. B. von 1.2.x nach einem Downgrade) in den entsperrten
+// Tresor übernehmen. Idempotent; wird auch vor dem Entfernen des Passworts
+// abgewartet, damit removePassword sie nicht überschreibt.
+async function mergePlainLeftovers() {
   const left = await Vault.plainLeftovers();
   if (Object.keys(left).length) {
     await withStorageLock(async () => {
@@ -608,6 +609,11 @@ async function onVaultUnlocked() {
     });
     await Vault.clearPlainLeftovers();
   }
+}
+
+// Nach dem Entsperren: Reste übernehmen, migrieren und aufgeschobene Syncs nachholen
+async function onVaultUnlocked() {
+  await mergePlainLeftovers();
   await migrateStore();
   syncPendingUnlock = false;
   fxSyncPendingUnlock = false;
@@ -804,7 +810,17 @@ browser.runtime.onMessage.addListener(function (msg, sender) {
   }
 
   if (msg.action === 'vault-remove-password') {
-    return Vault.removePassword(msg.currentPassword).then(ok, vaultError);
+    // Gesperrt: erst entsperren und Klartext-Reste einmischen, sonst würde
+    // removePassword sie mit dem Tresorinhalt überschreiben
+    return (async () => {
+      await Vault.ready;
+      if (Vault.status().mode === 'locked') {
+        await Vault.unlock(msg.currentPassword);
+        await mergePlainLeftovers();
+      }
+      await Vault.removePassword(msg.currentPassword);
+      return { ok: true };
+    })().catch(vaultError);
   }
 
   if (msg.action === 'vault-reset') {

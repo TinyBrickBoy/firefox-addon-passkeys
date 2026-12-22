@@ -15,8 +15,74 @@
 
     <p class="warning" data-i18n="backupWarning"></p>
 
-    <section>
+    <section id="vault-section">
+      <h2 data-i18n="vaultTitle"></h2>
+      <p class="sync-state" id="vault-state" role="status"></p>
+
+      <div id="vault-plain" class="hidden">
+        <p class="warning" data-i18n="vaultSetHint"></p>
+        <form id="vault-set-form">
+          <label for="vault-set-password" data-i18n="vaultNewPasswordLabel"></label>
+          <input id="vault-set-password" type="password" autocomplete="new-password" required>
+          <label for="vault-set-confirm" data-i18n="vaultNewPasswordConfirmLabel"></label>
+          <input id="vault-set-confirm" type="password" autocomplete="new-password" required>
+          <button class="btn btn-primary" type="submit" data-i18n="vaultSetButton"></button>
+        </form>
+      </div>
+
+      <div id="vault-unlocked" class="hidden">
+        <form id="vault-autolock-form">
+          <label for="vault-autolock" data-i18n="vaultAutoLockLabel"></label>
+          <select id="vault-autolock"></select>
+        </form>
+        <div class="actions">
+          <button class="btn btn-secondary" type="button" id="vault-lock-now" data-i18n="vaultLockNow"></button>
+        </div>
+
+        <h3 data-i18n="vaultChangeTitle"></h3>
+        <form id="vault-change-form">
+          <label for="vault-change-current" data-i18n="vaultCurrentPasswordLabel"></label>
+          <input id="vault-change-current" type="password" autocomplete="current-password" required>
+          <label for="vault-change-new" data-i18n="vaultNewPasswordLabel"></label>
+          <input id="vault-change-new" type="password" autocomplete="new-password" required>
+          <label for="vault-change-confirm" data-i18n="vaultNewPasswordConfirmLabel"></label>
+          <input id="vault-change-confirm" type="password" autocomplete="new-password" required>
+          <button class="btn btn-primary" type="submit" data-i18n="vaultChangeButton"></button>
+        </form>
+
+        <h3 data-i18n="vaultRemoveTitle"></h3>
+        <p class="hint" data-i18n="vaultRemoveHint"></p>
+        <form id="vault-remove-form">
+          <label for="vault-remove-current" data-i18n="vaultCurrentPasswordLabel"></label>
+          <input id="vault-remove-current" type="password" autocomplete="current-password" required>
+          <button class="btn btn-secondary" type="submit" data-i18n="vaultRemoveButton"></button>
+        </form>
+      </div>
+
+      <div id="vault-locked" class="hidden">
+        <p class="hint" data-i18n="vaultLockedHint"></p>
+        <form id="vault-unlock-form">
+          <label for="vault-unlock-password" data-i18n="unlockPasswordLabel"></label>
+          <input id="vault-unlock-password" type="password" autocomplete="current-password" required>
+          <button class="btn btn-primary" type="submit" data-i18n="buttonUnlock"></button>
+        </form>
+
+        <h3 data-i18n="vaultForgot"></h3>
+        <button class="btn btn-secondary" type="button" id="vault-reset-start" data-i18n="vaultResetButton"></button>
+        <div id="vault-reset-confirm" class="reset-confirm hidden">
+          <p class="warning" data-i18n="vaultResetWarning"></p>
+          <div class="actions">
+            <button class="btn btn-danger" type="button" id="vault-reset-do" data-i18n="vaultResetConfirmButton"></button>
+            <button class="btn btn-secondary" type="button" id="vault-reset-cancel" data-i18n="buttonCancel"></button>
+          </div>
+        </div>
+      </div>
+      <p class="status" id="vault-status" role="status"></p>
+    </section>
+
+    <section data-needs-unlock>
       <h2 data-i18n="fxSyncTitle"></h2>
+      <p class="hint locked-hint hidden" data-i18n="vaultUnlockFirst"></p>
       <p class="hint" data-i18n="fxSyncHint"></p>
       <p class="sync-state" id="fxsync-state" role="status"></p>
       <form id="fxsync-form">
@@ -32,8 +98,9 @@
       </form>
     </section>
 
-    <section>
+    <section data-needs-unlock>
       <h2 data-i18n="syncTitle"></h2>
+      <p class="hint locked-hint hidden" data-i18n="vaultUnlockFirst"></p>
       <p class="hint" data-i18n="syncHint"></p>
       <p class="sync-state" id="sync-state" role="status"></p>
       <form id="sync-form">
@@ -58,8 +125,9 @@
       </form>
     </section>
 
-    <section>
+    <section data-needs-unlock>
       <h2 data-i18n="backupExportTitle"></h2>
+      <p class="hint locked-hint hidden" data-i18n="vaultUnlockFirst"></p>
       <p class="hint" id="export-hint"></p>
       <form id="export-form">
         <label for="export-password" data-i18n="backupPasswordLabel"></label>
@@ -71,8 +139,9 @@
       </form>
     </section>
 
-    <section>
+    <section data-needs-unlock>
       <h2 data-i18n="backupImportTitle"></h2>
+      <p class="hint locked-hint hidden" data-i18n="vaultUnlockFirst"></p>
       <p class="hint" data-i18n="backupImportHint"></p>
       <form id="import-form">
         <label for="import-file" data-i18n="backupFileLabel"></label>

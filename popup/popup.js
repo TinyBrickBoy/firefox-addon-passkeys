@@ -95,12 +95,66 @@ $('btn-backup').onclick = async () => {
   window.close();
 };
 
+// ─── Master-Passwort ──────────────────────────────────────────────────────────
+
+const lockedEl = $('locked');
+const lockBtn = $('btn-lock');
+const unlockInput = $('unlock-password');
+const unlockError = $('unlock-error');
+
+/** Zeigt statt der Liste das Entsperr-Formular. */
+function showLocked() {
+  loadingEl.classList.add('hidden');
+  listEl.classList.add('hidden');
+  emptyEl.classList.add('hidden');
+  lockBtn.classList.add('hidden');
+  unlockError.classList.add('hidden');
+  unlockInput.value = '';
+  lockedEl.classList.remove('hidden');
+  unlockInput.focus();
+}
+
+$('locked').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  unlockError.classList.add('hidden');
+  const button = $('btn-unlock');
+  button.disabled = true;
+  try {
+    const res = await browser.runtime.sendMessage({ action: 'vault-unlock', password: unlockInput.value });
+    if (res && res.ok) {
+      lockedEl.classList.add('hidden');
+      unlockInput.value = '';
+      load();
+      return;
+    }
+    unlockError.textContent = res && res.error === 'wrong-password' ? t('unlockErrorWrongPassword') : t('errorUnknown');
+    unlockError.classList.remove('hidden');
+    unlockInput.select();
+  } catch (err) {
+    unlockError.textContent = err.message || t('errorUnknown');
+    unlockError.classList.remove('hidden');
+  } finally {
+    button.disabled = false;
+  }
+});
+
+lockBtn.onclick = async () => {
+  await browser.runtime.sendMessage({ action: 'vault-lock' });
+  showLocked();
+};
+
 async function load() {
+  const status = await browser.runtime.sendMessage({ action: 'vault-status' });
+  if (status.mode === 'locked') { showLocked(); return; }
+  lockBtn.classList.toggle('hidden', status.mode !== 'unlocked');
+
   loadingEl.classList.remove('hidden');
   listEl.classList.add('hidden');
   emptyEl.classList.add('hidden');
-  const { passkeys } = await browser.runtime.sendMessage({ action: 'list-passkeys' });
-  render(passkeys);
+  const res = await browser.runtime.sendMessage({ action: 'list-passkeys' });
+  // Zwischenzeitlich gesperrt (z. B. Auto-Lock): wieder das Formular zeigen
+  if (res.error === 'locked') { showLocked(); return; }
+  render(res.passkeys);
 }
 
 load();

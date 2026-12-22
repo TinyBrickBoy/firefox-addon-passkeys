@@ -431,5 +431,132 @@
   "unlockErrorWrongPassword": {
     "message": "Falsches Passwort.",
     "description": "Error on the unlock page when the password is wrong."
+  },
+  "popupLockButton": {
+    "message": "Sperren",
+    "description": "Button in the popup that locks the passkey manager."
+  },
+  "popupLockedTitle": {
+    "message": "Passkey-Manager ist gesperrt",
+    "description": "Heading of the popup while the vault is locked."
+  },
+  "vaultTitle": {
+    "message": "Master-Passwort",
+    "description": "Title of the master password section."
+  },
+  "vaultStatePlain": {
+    "message": "Es ist kein Master-Passwort gesetzt. Deine Passkeys liegen unverschlüsselt in diesem Browser-Profil.",
+    "description": "State line: no master password set."
+  },
+  "vaultStateUnlocked": {
+    "message": "Mit einem Master-Passwort geschützt. Aktuell entsperrt.",
+    "description": "State line: vault unlocked."
+  },
+  "vaultStateLocked": {
+    "message": "Mit einem Master-Passwort geschützt. Aktuell gesperrt.",
+    "description": "State line: vault locked."
+  },
+  "vaultSetHint": {
+    "message": "Das Master-Passwort verschlüsselt deine Passkeys und Sync-Einstellungen in diesem Browser. Wenn du es vergisst, lässt es sich nicht wiederherstellen. Nur ein Sync oder eine Backup-Datei kann deine Daten zurückholen.",
+    "description": "Warning when setting a master password."
+  },
+  "vaultNewPasswordLabel": {
+    "message": "Neues Master-Passwort",
+    "description": "Label of the new master password field."
+  },
+  "vaultNewPasswordConfirmLabel": {
+    "message": "Neues Master-Passwort wiederholen",
+    "description": "Label of the confirmation field for the new master password."
+  },
+  "vaultCurrentPasswordLabel": {
+    "message": "Aktuelles Master-Passwort",
+    "description": "Label of the current master password field."
+  },
+  "vaultSetButton": {
+    "message": "Passwort setzen",
+    "description": "Button that sets the master password."
+  },
+  "vaultSetDone": {
+    "message": "Master-Passwort gesetzt.",
+    "description": "Status after setting the master password."
+  },
+  "vaultChangeTitle": {
+    "message": "Passwort ändern",
+    "description": "Subheading for changing the master password."
+  },
+  "vaultChangeButton": {
+    "message": "Passwort ändern",
+    "description": "Button that changes the master password."
+  },
+  "vaultChangeDone": {
+    "message": "Master-Passwort geändert.",
+    "description": "Status after changing the master password."
+  },
+  "vaultRemoveTitle": {
+    "message": "Passwort entfernen",
+    "description": "Subheading for removing the master password."
+  },
+  "vaultRemoveHint": {
+    "message": "Deine Passkeys werden danach wieder unverschlüsselt gespeichert.",
+    "description": "Hint for removing the master password."
+  },
+  "vaultRemoveButton": {
+    "message": "Passwort entfernen",
+    "description": "Button that removes the master password."
+  },
+  "vaultRemoveDone": {
+    "message": "Master-Passwort entfernt.",
+    "description": "Status after removing the master password."
+  },
+  "vaultAutoLockLabel": {
+    "message": "Automatisch sperren",
+    "description": "Label of the auto-lock select."
+  },
+  "vaultAutoLockNever": {
+    "message": "Nie",
+    "description": "Auto-lock option: never."
+  },
+  "vaultAutoLockMinutes": {
+    "message": "Nach $N$ Minuten",
+    "description": "Auto-lock option with a number of minutes.",
+    "placeholders": {
+      "n": { "content": "$1", "example": "5" }
+    }
+  },
+  "vaultAutoLockSaved": {
+    "message": "Gespeichert.",
+    "description": "Status after saving the auto-lock setting."
+  },
+  "vaultLockNow": {
+    "message": "Jetzt sperren",
+    "description": "Button that locks the vault right now."
+  },
+  "vaultLockedHint": {
+    "message": "Entsperre den Passkey-Manager, um Sync, Export und Import zu nutzen.",
+    "description": "Hint on the locked state of the settings page."
+  },
+  "vaultUnlockFirst": {
+    "message": "Erst entsperren.",
+    "description": "Hint on sections that are disabled while locked."
+  },
+  "vaultForgot": {
+    "message": "Passwort vergessen?",
+    "description": "Heading of the reset section."
+  },
+  "vaultResetButton": {
+    "message": "Zurücksetzen",
+    "description": "Button that starts the reset."
+  },
+  "vaultResetWarning": {
+    "message": "Dabei werden alle lokal in diesem Browser gespeicherten Passkeys und alle Sync-Einstellungen gelöscht. Daten auf dem Sync-Server oder in Firefox Sync bleiben erhalten, du kannst sie danach mit deinem Sync-Passwort wiederherstellen. Das lässt sich nicht rückgängig machen.",
+    "description": "Warning before the reset."
+  },
+  "vaultResetConfirmButton": {
+    "message": "Lokale Daten löschen und zurücksetzen",
+    "description": "Button that confirms the reset."
+  },
+  "vaultResetDone": {
+    "message": "Zurückgesetzt. Es ist jetzt kein Master-Passwort gesetzt.",
+    "description": "Status after the reset."
   }
 }

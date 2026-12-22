@@ -25,7 +25,16 @@
 
   <ul id="list" class="hidden"></ul>
 
+  <form id="locked" class="locked hidden">
+    <div class="state-title" data-i18n="popupLockedTitle"></div>
+    <label for="unlock-password" data-i18n="unlockPasswordLabel"></label>
+    <input id="unlock-password" type="password" autocomplete="current-password" required>
+    <p id="unlock-error" class="error hidden" role="alert"></p>
+    <button id="btn-unlock" type="submit" class="btn btn-primary" data-i18n="buttonUnlock"></button>
+  </form>
+
   <div class="footer">
+    <button id="btn-lock" class="btn btn-secondary hidden" data-i18n="popupLockButton"></button>
     <button id="btn-backup" class="btn btn-secondary" data-i18n="popupBackupButton"></button>
   </div>
 

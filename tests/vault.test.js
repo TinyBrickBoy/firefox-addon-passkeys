@@ -511,6 +511,30 @@ test('Übrig gebliebene Klartext-Schlüssel werden beim Entsperren übernommen',
   assert.ok(local.value.vault);
 });
 
+test('vault-remove-password im gesperrten Zustand verliert keine Klartext-Reste', async () => {
+  const local = { value: {} };
+  const first = bootAll(local);
+  await first.Vault.ready;
+  await first.send(webauthn('webauthn-create', 'a.com'));
+  await first.Vault.setPassword(PASSWORD);
+
+  // Downgrade-Rest: Passkey im Klartext neben dem Tresor
+  const other = { value: {} };
+  const plain = bootAll(other);
+  await plain.Vault.ready;
+  await plain.send(webauthn('webauthn-create', 'b.com'));
+  local.value.passkeys = other.value.passkeys;
+
+  const second = bootAll(local);
+  await second.Vault.ready;
+  assert.strictEqual(second.Vault.status().mode, 'locked');
+  same(await second.send({ action: 'vault-remove-password', currentPassword: 'falsch1234' }), { error: 'wrong-password' });
+  same(await second.send({ action: 'vault-remove-password', currentPassword: PASSWORD }), { ok: true });
+  assert.strictEqual(second.Vault.status().mode, 'plain');
+  assert.ok(!('vault' in local.value));
+  same(local.value.passkeys.map(p => p.rpId).sort(), ['a.com', 'b.com']);
+});
+
 // Gesperrten Zustand mit Passwort herstellen und neu starten
 async function lockedBoot(opts) {
   const local = { value: {} };
