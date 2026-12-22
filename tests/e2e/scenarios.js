@@ -11,6 +11,8 @@ const UNTAGGED_NOTE = '1.0.0 (9985b73, 5ce0bd9) ohne Tag, hier übersprungen; '
   + 'abgedeckt von tests/upgrade.test.js';
 
 class Failure extends Error {}
+// Szenario passt nicht zum Add-on (z. B. Funktion fehlt), mit Hinweis
+class Skip extends Error {}
 
 function expect(condition, message, details) {
   if (!condition) {
@@ -404,7 +406,12 @@ function scenarios(ctx) {
   for (const tag of ff.versionTags(ctx.repo)) {
     list.push({ name: `f. Migration ${tag} → zu testendes Add-on`, run: (c, log) => scenarioMigration(c, log, tag) });
   }
+  // Master-Passwort (ab 1.3), überspringt sich selbst bei älteren Ständen
+  list.push(...require('./vault-scenarios').vaultScenarios(ctx));
   return list;
 }
 
-module.exports = { scenarios, Failure, UNTAGGED_NOTE };
+module.exports = {
+  scenarios, Failure, Skip, UNTAGGED_NOTE,
+  expect, session, openRp, register, login, registrations, watchForDialog,
+};

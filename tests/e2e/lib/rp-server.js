@@ -94,9 +94,22 @@ const CLIENT = `(function () {
     options = options || {};
     const opts = await post('/login/options', {});
     const publicKey = Object.assign({}, opts, options.publicKey || {}, { challenge: fromB64u(opts.challenge) });
+    // Bestimmten Passkey verlangen (base64url-IDs)
+    if (options.allowCredentialIds) {
+      publicKey.allowCredentials = options.allowCredentialIds.map(id => ({ type: 'public-key', id: fromB64u(id) }));
+    }
+    const request = { publicKey };
+    // Ein AbortSignal beachtet nur der native WebAuthn-Ablauf von Firefox, das
+    // Add-on ignoriert es. AbortError heißt also: die Anfrage ging an Firefox
+    // durch (passthrough), nicht an das Add-on.
+    if (options.abortAfterMs) {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), options.abortAfterMs);
+      request.signal = controller.signal;
+    }
     let cred;
     try {
-      cred = await navigator.credentials.get({ publicKey });
+      cred = await navigator.credentials.get(request);
     } catch (err) {
       return errorOf(err);
     }
@@ -153,6 +166,14 @@ async function startRelyingParty() {
   const routes = {
     'GET /': (req, res) => send(res, 200, PAGE, 'text/html; charset=utf-8'),
     'GET /client.js': (req, res) => send(res, 200, CLIENT, 'text/javascript; charset=utf-8'),
+    // Seite, die eine andere Seite im iframe einbettet (?src=<url>)
+    'GET /frame': (req, res) => {
+      const src = new URL(req.url, 'http://x').searchParams.get('src') || '/';
+      const attr = src.replace(/[&"<>]/g, c => ({ '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;' }[c]));
+      send(res, 200, `<!doctype html><title>Einbettende Seite</title><h1>Fremde Seite</h1>`
+        + `<iframe src="${attr}" width="600" height="400" allow="publickey-credentials-get *"></iframe>`,
+      'text/html; charset=utf-8');
+    },
 
     'POST /register/options': async (req, res, body) => {
       const user = userFor(body.username);

@@ -73,9 +73,10 @@ async function installAddon(browser, dir) {
 
 // ─── Seiten des Add-ons ───────────────────────────────────────────────────────
 
-async function openPopup(browser) {
+/** Öffnet eine Seite des Add-ons (Pfad relativ zum Add-on) in einem neuen Tab. */
+async function openExtPage(browser, file) {
   const page = await browser.newPage();
-  const url = `${EXT_ORIGIN}/popup/popup.html`;
+  const url = `${EXT_ORIGIN}/${file}`;
   // Bei moz-extension:// meldet puppeteer das Ende der Navigation nicht (die
   // Seite wechselt in den Prozess der Erweiterungen). Deshalb nicht auf goto()
   // warten, sondern selbst prüfen, ob die Seite geladen ist.
@@ -85,12 +86,70 @@ async function openPopup(browser) {
     const ready = await page.evaluate(u => location.href === u && document.readyState === 'complete', url)
       .catch(() => false);
     if (ready) break;
-    if (Date.now() > deadline) throw new Error('Popup des Add-ons lädt nicht: ' + url);
+    if (Date.now() > deadline) {
+      await page.close().catch(() => {});
+      throw new Error('Seite des Add-ons lädt nicht: ' + url);
+    }
     await sleep(50);
   }
-  // Liste ist geladen, sobald "loading" versteckt ist
+  return page;
+}
+
+async function openPopup(browser) {
+  const page = await openExtPage(browser, 'popup/popup.html');
+  // Liste (oder ab 1.3 das Entsperr-Formular) ist da, sobald "loading" versteckt ist
   await page.waitForFunction(() => document.getElementById('loading').classList.contains('hidden'), { timeout: 10000 });
   return page;
+}
+
+/**
+ * Führt eine Funktion im Kontext einer Seite des Add-ons aus (dort gibt es
+ * browser.runtime und browser.storage) und schließt die Seite wieder.
+ */
+async function extEval(browser, fn, ...args) {
+  const page = await openExtPage(browser, 'popup/popup.html');
+  try {
+    return await page.evaluate(fn, ...args);
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
+/**
+ * Startet das Add-on neu (runtime.reload()), wie beim Start von Firefox:
+ * Die Hintergrund-Seite beginnt von vorn, storage.local bleibt.
+ */
+async function reloadAddon(browser) {
+  const page = await openExtPage(browser, 'popup/popup.html');
+  await page.evaluate(() => { setTimeout(() => browser.runtime.reload(), 50); });
+  await sleep(1000);
+  await page.close().catch(() => {});
+  const deadline = Date.now() + 15000;
+  for (;;) {
+    try {
+      const ok = await extEval(browser, () => browser.runtime.sendMessage({ action: 'vault-status' })
+        .then(s => !!s, () => false));
+      if (ok) return;
+    } catch (err) {
+      // Add-on startet noch
+    }
+    if (Date.now() > deadline) throw new Error('Add-on startet nach runtime.reload() nicht wieder');
+    await sleep(200);
+  }
+}
+
+/** Sucht einen offenen Tab oder ein Fenster des Add-ons, dessen Adresse part enthält. */
+async function findExtPage(browser, part, timeout = 10000) {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    for (const page of await browser.pages()) {
+      // page.url() bleibt bei moz-extension:// oft about:blank, deshalb fragen
+      const href = await page.evaluate(() => location.href).catch(() => '');
+      if (href.startsWith(EXT_ORIGIN) && href.includes(part)) return page;
+    }
+    if (Date.now() > deadline) return null;
+    await sleep(100);
+  }
 }
 
 /** Passkeys direkt aus dem Hintergrund und so, wie das Popup sie anzeigt. */
@@ -98,7 +157,9 @@ async function readPasskeys(browser) {
   const page = await openPopup(browser);
   try {
     return await page.evaluate(async () => {
-      const { passkeys } = await browser.runtime.sendMessage({ action: 'list-passkeys' });
+      const listed = await browser.runtime.sendMessage({ action: 'list-passkeys' });
+      // Ab 1.3 mit gesperrtem Master-Passwort: keine Liste
+      const passkeys = listed.passkeys || [];
       const shown = [...document.querySelectorAll('#list .item')].map(li => ({
         site: li.querySelector('.item-site').textContent,
         rpId: li.querySelector('.item-site').title,
@@ -113,6 +174,7 @@ async function readPasskeys(browser) {
         storageKeys: Object.keys(store).sort(),
         deletedPasskeys: store.deletedPasskeys || null,
         version: browser.runtime.getManifest().version,
+        locked: listed.error === 'locked',
       };
     });
   } finally {
@@ -293,7 +355,7 @@ function tempDir(prefix) {
 
 module.exports = {
   ADDON_ID, ADDON_UUID,
-  launchFirefox, installAddon, openPopup, readPasskeys, readInstalledFile, deleteViaPopup,
+  launchFirefox, installAddon, openExtPage, openPopup, extEval, reloadAddon, findExtPage, readPasskeys, readInstalledFile, deleteViaPopup,
   dialogState, waitForDialog, waitForNoDialog, confirmDialog, cancelDialog,
   startInPage, resultInPage, pendingInPage, sleep,
   exportTag, versionTags, tempDir,

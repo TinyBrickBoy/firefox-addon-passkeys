@@ -15,7 +15,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { scenarios, Failure, UNTAGGED_NOTE } = require('./scenarios');
+const { scenarios, Failure, Skip, UNTAGGED_NOTE } = require('./scenarios');
 
 function parseArgs(argv) {
   const args = { addon: path.resolve(__dirname, '..', '..'), headed: false, only: [], firefox: null, repo: null };
@@ -94,6 +94,11 @@ async function main() {
       error = err;
     }
     const seconds = ((Date.now() - t0) / 1000).toFixed(1);
+    if (error instanceof Skip) {
+      console.log(`  – übersprungen: ${error.message}\n`);
+      results.push({ name: scenario.name, skipped: error.message, ok: true, seconds });
+      continue;
+    }
     if (error) {
       const msg = error instanceof Failure ? error.message : (error.stack || String(error));
       console.log(`  ✗ FEHLGESCHLAGEN (${seconds} s): ${msg}\n`);
@@ -104,11 +109,17 @@ async function main() {
   }
 
   const failed = results.filter(r => !r.ok);
+  const skipped = results.filter(r => r.skipped);
   console.log('─'.repeat(72));
-  for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}  (${r.seconds} s)`);
+  for (const r of results) {
+    if (r.skipped) console.log(`SKIP  ${r.name}  (${r.skipped})`);
+    else console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}  (${r.seconds} s)`);
+  }
   console.log(`SKIP  ${UNTAGGED_NOTE}`);
   console.log('─'.repeat(72));
-  console.log(`${results.length - failed.length}/${results.length} bestanden in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+  const ran = results.length - skipped.length;
+  console.log(`${ran - failed.length}/${ran} bestanden, ${skipped.length} übersprungen, `
+    + `in ${((Date.now() - started) / 1000).toFixed(1)} s`);
   process.exitCode = failed.length ? 1 : 0;
 }
 

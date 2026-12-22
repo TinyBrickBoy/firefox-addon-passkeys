@@ -27,7 +27,8 @@ WebDriver BiDi direkt mit dem installierten Firefox.
   `http://evil.localhost:<port>` ist dieselbe Seite eine fremde Seite.
 - `lib/firefox.js` – startet Firefox headless mit frischem Profil, installiert
   das Add-on als temporäres Add-on aus einem Ordner und bedient den Dialog.
-- `scenarios.js` – die Szenarien a–f, `run.js` – Aufruf und Zusammenfassung.
+- `scenarios.js` – die Szenarien a–f, `vault-scenarios.js` – Master-Passwort
+  (g–q), `run.js` – Aufruf und Zusammenfassung.
 
 ## Wie der Dialog bedient wird
 
@@ -54,3 +55,28 @@ weiter. Die 1.0.0-Stände ohne Tag deckt `tests/upgrade.test.js` ab.
 Das Popup (`moz-extension://…`) lässt BiDi nur mit Systemzugriff öffnen
 (`MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`); die interne UUID des Add-ons wird über
 die Einstellung `extensions.webextensions.uuids` fest vorgegeben.
+
+## Master-Passwort (Szenarien g–q)
+
+Laufen nur, wenn das Add-on `unlock/unlock.html` hat, sonst werden sie mit
+Hinweis übersprungen (main bleibt grün). Geprüft werden: Passwort setzen
+(storage.local enthält nur noch `vault`, kein Schlüssel, keine rpId im
+Klartext; gelesen mit `browser.storage.local.get(null)` in einer Seite des
+Add-ons), gesperrt anmelden über Sperr-Dialog und Entsperr-Fenster, falsches
+Passwort, Popup, Auto-Lock-Einstellung, Ändern/Entfernen, Zurücksetzen,
+Sync-Felder beim Sperren, Migration von der letzten Version, Downgrade und
+Upgrade sowie ein fremdes iframe.
+
+- **Neustart**: Temporäre Add-ons überleben einen Neustart von Firefox nicht,
+  unsignierte lassen sich in Release-Firefox nicht dauerhaft installieren.
+  Der Test startet deshalb das Add-on mit `runtime.reload()` neu: Die
+  Hintergrund-Seite beginnt wie beim Browserstart von vorn, storage.local
+  bleibt.
+- **Durchreichen**: Die Testseite gibt `get()` ein AbortSignal mit. Nur der
+  native WebAuthn-Ablauf von Firefox beachtet es, das Add-on nicht. Ein
+  `AbortError` heißt also: Die Anfrage ging an Firefox, das Add-on hat nichts
+  signiert.
+- **Entsperr-Fenster**: `windows.create` öffnet ein eigenes Fenster; der Test
+  findet es über `location.href` aller offenen Seiten und tippt dort echt.
+- Den Ablauf des Auto-Lock-Timers selbst wartet der Test nicht ab, das deckt
+  `tests/vault.test.js` mit falschen Timern ab.
