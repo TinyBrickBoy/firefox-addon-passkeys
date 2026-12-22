@@ -6,7 +6,7 @@
 // zusammen (mergeStores) und lädt das Ergebnis wieder hoch. Ein ETag verhindert,
 // dass zwei PCs gleichzeitig schreiben und dabei Änderungen verloren gehen.
 //
-// storage.local enthält:
+// Im Tresor (Vault) liegen:
 //   syncSettings – { enabled, serverUrl, username, appPassword, folder, password }
 //   syncState    – { lastSync, lastError }
 
@@ -17,6 +17,8 @@ const SYNC_DELAY_MS = 3000;
 let syncRunning = null;
 let syncTimer = null;
 let syncApplying = false;
+// Gesperrt wartet der Sync; nach dem Entsperren läuft er (onVaultUnlocked)
+let syncPendingUnlock = false;
 
 class SyncError extends Error {
   constructor(key, ...subs) {
@@ -25,17 +27,17 @@ class SyncError extends Error {
 }
 
 async function loadSyncSettings() {
-  const { syncSettings } = await browser.storage.local.get('syncSettings');
+  const { syncSettings } = await Vault.get('syncSettings');
   return syncSettings || null;
 }
 
 async function setSyncState(state) {
-  await browser.storage.local.set({ syncState: state });
+  await Vault.set({ syncState: state });
 }
 
 // Für die Backup-Seite: ohne App-Passwort und Sync-Passwort
 async function getSyncSettings() {
-  const { syncSettings, syncState } = await browser.storage.local.get(['syncSettings', 'syncState']);
+  const { syncSettings, syncState } = await Vault.get(['syncSettings', 'syncState']);
   const s = syncSettings || {};
   return {
     enabled: !!s.enabled,
@@ -70,13 +72,13 @@ async function saveSyncSettings(input) {
     throw new SyncError('backupErrorPasswordShort', 8);
   }
 
-  await browser.storage.local.set({ syncSettings: settings });
+  await Vault.set({ syncSettings: settings });
   await syncNow();
   return getSyncSettings();
 }
 
 async function disableSync() {
-  await browser.storage.local.remove(['syncSettings', 'syncState']);
+  await Vault.remove(['syncSettings', 'syncState']);
   return getSyncSettings();
 }
 
@@ -203,16 +205,27 @@ async function runSync(settings) {
 
 function syncNow() {
   if (syncRunning) return syncRunning;
+  if (Vault.status().mode === 'locked') {
+    syncPendingUnlock = true;
+    return Promise.resolve();
+  }
   syncRunning = (async () => {
-    const settings = await loadSyncSettings();
-    if (!settings || !settings.enabled) return;
     try {
-      await runSync(settings);
-      await setSyncState({ lastSync: new Date().toISOString(), lastError: null });
+      const settings = await loadSyncSettings();
+      if (!settings || !settings.enabled) return;
+      try {
+        await runSync(settings);
+        await setSyncState({ lastSync: new Date().toISOString(), lastError: null });
+      } catch (err) {
+        if (err.code === 'locked') throw err;
+        console.error('[Passkey] Sync FEHLER', err);
+        const { syncState } = await Vault.get('syncState');
+        await setSyncState({ lastSync: (syncState && syncState.lastSync) || null, lastError: err.message });
+      }
     } catch (err) {
-      console.error('[Passkey] Sync FEHLER', err);
-      const { syncState } = await browser.storage.local.get('syncState');
-      await setSyncState({ lastSync: (syncState && syncState.lastSync) || null, lastError: err.message });
+      // Zwischendurch gesperrt: nach dem Entsperren nachholen
+      if (err.code !== 'locked') throw err;
+      syncPendingUnlock = true;
     }
   })().finally(() => { syncRunning = null; });
   return syncRunning;
@@ -229,5 +242,6 @@ function onPasskeysChanged() {
   onPasskeysChangedFx();
 }
 
-scheduleSync(0);
+// Erst starten, wenn bekannt ist, ob gesperrt ist
+Vault.ready.then(() => scheduleSync(0));
 setInterval(syncNow, SYNC_INTERVAL_MS);

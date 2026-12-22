@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title data-i18n="unlockTitle">Passkey Manager</title>
+  <link rel="stylesheet" href="unlock.css">
+</head>
+<body>
+  <form id="form" class="card">
+    <h1 data-i18n="unlockTitle"></h1>
+    <p id="site" class="site hidden"></p>
+    <label for="password" data-i18n="unlockPasswordLabel"></label>
+    <input id="password" type="password" autocomplete="current-password" required autofocus>
+    <p id="error" class="error hidden" role="alert"></p>
+    <button id="submit" type="submit" class="btn" data-i18n="buttonUnlock"></button>
+    <button id="cancel" type="button" class="btn btn-secondary" data-i18n="buttonCancel"></button>
+  </form>
+  <script src="unlock.js"></script>
+</body>
+</html>

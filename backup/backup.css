@@ -92,6 +92,7 @@ input[type="file"] { padding: 6px; }
 .btn:hover { opacity: 0.85; }
 .btn:disabled { opacity: 0.5; cursor: default; }
 .btn-primary   { background: var(--btn-pri-bg); color: var(--btn-pri-fg); }
+.btn-danger    { background: var(--error); color: #fff; }
 .btn-secondary { background: var(--btn-sec-bg); color: var(--btn-sec-fg); }
 
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -106,3 +107,11 @@ input[type="file"] { padding: 6px; }
 .status { font-size: 13px; min-height: 1.5em; }
 .status.ok    { color: var(--ok); }
 .status.error { color: var(--error); }
+
+section h3 { font-size: 14px; font-weight: 700; margin-top: 14px; }
+select {
+  font: inherit; color: var(--text); background: var(--input-bg);
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+}
+.reset-confirm { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+section.is-locked > :not(h2):not(.locked-hint) { opacity: 0.5; }

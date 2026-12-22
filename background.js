@@ -237,7 +237,18 @@ function passkeysFor(passkeys, rpId) {
 
 // ─── Passkey-Registrierung ───────────────────────────────────────────────────
 
-async function handleCreate(options, origin, hostname) {
+// Ist der Tresor gesperrt, sieht die Seite einen normalen NotAllowedError
+function rethrowLocked(err) {
+  if (err && err.code === 'locked') throw new DOMException(t('errorLocked'), 'NotAllowedError');
+  throw err;
+}
+
+function handleCreate(options, origin, hostname) {
+  Vault.touch();
+  return createPasskey(options, origin, hostname).catch(rethrowLocked);
+}
+
+async function createPasskey(options, origin, hostname) {
   const opts = deserializeOptions(options);
 
   // Sicherheit: rpId muss zur aktuellen Domain gehören
@@ -335,7 +346,12 @@ async function handleCreate(options, origin, hostname) {
 
 // ─── Passkey-Authentifizierung ───────────────────────────────────────────────
 
-async function handleGet(options, origin, hostname) {
+function handleGet(options, origin, hostname) {
+  Vault.touch();
+  return getAssertion(options, origin, hostname).catch(rethrowLocked);
+}
+
+async function getAssertion(options, origin, hostname) {
   const opts = deserializeOptions(options);
 
   // Sicherheit: Eine Seite darf nur Passkeys ihrer eigenen Domain benutzen
@@ -413,7 +429,7 @@ async function handleGet(options, origin, hostname) {
 
 // ─── Speicher ─────────────────────────────────────────────────────────────────
 //
-// storage.local enthält:
+// Im Tresor (Vault, ohne Master-Passwort unverändert in storage.local):
 //   passkeys         – die Passkeys, jeweils mit `modified` (letzte Änderung)
 //   deletedPasskeys  – gelöschte Credential IDs mit Zeitpunkt, damit der Sync
 //                      einen gelöschten Passkey nicht vom anderen PC zurückholt
@@ -428,17 +444,17 @@ function withStorageLock(fn) {
 }
 
 async function loadPasskeys() {
-  const result = await browser.storage.local.get('passkeys');
+  const result = await Vault.get('passkeys');
   return result.passkeys || [];
 }
 
 async function loadStore() {
-  const result = await browser.storage.local.get(['passkeys', 'deletedPasskeys']);
+  const result = await Vault.get(['passkeys', 'deletedPasskeys']);
   return { passkeys: result.passkeys || [], deleted: result.deletedPasskeys || [] };
 }
 
 async function saveStore(store) {
-  await browser.storage.local.set({ passkeys: store.passkeys, deletedPasskeys: store.deleted });
+  await Vault.set({ passkeys: store.passkeys, deletedPasskeys: store.deleted });
   onPasskeysChanged();
 }
 
@@ -564,7 +580,49 @@ function migrateStore() {
   });
 }
 
-migrateStore().catch(err => console.error('[Passkey] Migration FEHLER', err));
+// Gesperrt kann nichts migriert werden, das holt onVaultUnlocked nach
+Vault.ready
+  .then(() => (Vault.status().mode === 'locked' ? null : migrateStore()))
+  .catch(err => console.error('[Passkey] Migration FEHLER', err));
+
+// Klartext-Reste (z. B. von 1.2.x nach einem Downgrade) in den entsperrten
+// Tresor übernehmen. Idempotent; wird auch vor dem Entfernen des Passworts
+// abgewartet, damit removePassword sie nicht überschreibt.
+async function mergePlainLeftovers() {
+  const left = await Vault.plainLeftovers();
+  if (Object.keys(left).length) {
+    await withStorageLock(async () => {
+      if (left.passkeys || left.deletedPasskeys) {
+        const local = await loadStore();
+        const { store } = mergeStores(local, {
+          passkeys: left.passkeys || [],
+          deleted: left.deletedPasskeys || [],
+        });
+        await saveStore(store);
+      }
+      // Einstellungen nur übernehmen, wenn der Tresor noch keine hat
+      const keys = ['syncSettings', 'syncState', 'fxSyncSettings', 'fxSyncState'];
+      const have = await Vault.get(keys);
+      const missing = {};
+      for (const key of keys) if (left[key] && !have[key]) missing[key] = left[key];
+      if (Object.keys(missing).length) await Vault.set(missing);
+    });
+    await Vault.clearPlainLeftovers();
+  }
+}
+
+// Nach dem Entsperren: Reste übernehmen, migrieren und aufgeschobene Syncs nachholen
+async function onVaultUnlocked() {
+  await mergePlainLeftovers();
+  await migrateStore();
+  syncPendingUnlock = false;
+  fxSyncPendingUnlock = false;
+  await Promise.all([syncNow(), fxSyncNow()]);
+}
+
+Vault.addListener(mode => {
+  if (mode === 'unlocked') onVaultUnlocked().catch(err => console.error('[Passkey] Entsperren FEHLER', err));
+});
 
 // Import aus einer Backup-Datei. Importierte Passkeys gelten als gerade
 // geändert, damit sie auch einen früher gelöschten Stand wiederherstellen.
@@ -582,21 +640,133 @@ function importPasskeys(imported) {
   });
 }
 
+// ─── Entsperren von einer Webseite aus ───────────────────────────────────────
+
+// Es gibt höchstens ein Entsperr-Fenster zugleich. Weitere Anfragen (auch von
+// Seiten, die es darauf anlegen) bekommen dasselbe Versprechen und holen das
+// Fenster nur nach vorn.
+let unlockPending = null;
+let unlockTarget = null;
+let unlockFinish = null;
+
+// Vault hat keinen removeListener, darum gibt es nur einen festen Listener
+Vault.addListener(mode => {
+  if (mode !== 'locked' && unlockFinish) unlockFinish(true);
+});
+
+function focusUnlockTarget() {
+  if (!unlockTarget) return;
+  unlockTarget.then(target => {
+    if (!target) return;
+    const done = target.kind === 'window'
+      ? browser.windows.update(target.id, { focused: true })
+      : browser.tabs.update(target.id, { active: true });
+    return done;
+  }).catch(() => {});
+}
+
+function requestUnlock(hostname) {
+  if (unlockPending) {
+    focusUnlockTarget();
+    return unlockPending;
+  }
+
+  unlockPending = new Promise(resolve => {
+    let finished = false;
+    let removeWatchers = () => {};
+    let target = null;
+
+    const finish = unlocked => {
+      if (finished) return;
+      finished = true;
+      removeWatchers();
+      unlockPending = null;
+      unlockTarget = null;
+      unlockFinish = null;
+      // Entsperrt über das Popup: ein noch offenes Fenster schließen
+      if (unlocked && target) {
+        const closing = target.kind === 'window'
+          ? browser.windows.remove(target.id)
+          : browser.tabs.remove(target.id);
+        Promise.resolve(closing).catch(() => {});
+      }
+      resolve(unlocked);
+    };
+
+    unlockFinish = finish;
+
+    const url = browser.runtime.getURL('unlock/unlock.html') + '?site=' + encodeURIComponent(hostname);
+    const useWindow = typeof browser.windows !== 'undefined';
+    const opening = useWindow
+      ? browser.windows.create({ type: 'popup', url, width: 380, height: 300 })
+      : browser.tabs.create({ url });
+    unlockTarget = opening.then(created => {
+      target = { kind: useWindow ? 'window' : 'tab', id: created.id };
+      return target;
+    });
+
+    unlockTarget.then(created => {
+      const event = useWindow ? browser.windows.onRemoved : browser.tabs.onRemoved;
+      const onRemoved = id => {
+        if (id !== created.id) return;
+        // Das Fenster schließt sich nach dem Entsperren selbst
+        finish(Vault.status().mode !== 'locked');
+      };
+      event.addListener(onRemoved);
+      removeWatchers = () => event.removeListener(onRemoved);
+      if (finished) removeWatchers();
+    }).catch(err => {
+      console.error('[Passkey] Entsperr-Fenster FEHLER', err);
+      finish(false);
+    });
+  });
+  return unlockPending;
+}
+
 // ─── Message Handler ──────────────────────────────────────────────────────────
 
 async function hasPasskey(options, hostname) {
+  await Vault.ready;
+  if (Vault.status().mode === 'locked') return { found: false, locked: true };
   const opts = deserializeOptions(options);
   const rpId = opts.rpId || hostname;
   // Fremde rpId: nichts verraten, Firefox lehnt die Anfrage dann selbst ab
   if (!isValidRpId(rpId, hostname)) return { found: false };
-  const passkeys = await loadPasskeys();
+  let passkeys;
+  try {
+    passkeys = await loadPasskeys();
+  } catch (err) {
+    if (err && err.code === 'locked') return { found: false, locked: true };
+    throw err;
+  }
   return { found: passkeysFor(passkeys, rpId.toLowerCase()).length > 0 };
+}
+
+const ok = () => ({ ok: true });
+
+// Fehler des Tresors (mit `code`) als Antwort, andere als Meldung
+// Nur Textcodes des Tresors zählen; DOMException hat numerische Codes (z. B. 20)
+const vaultError = err => ({ error: typeof err.code === 'string' ? err.code : err.message });
+
+// Sync-Fehler (SyncError) erreichen die Seite weiter als abgelehnte Nachricht,
+// nur Fehler des Tresors werden zur Antwort { error: code }
+function syncVaultError(err) {
+  if (err && typeof err.code === 'string') return { error: err.code };
+  throw err;
 }
 
 /** Verteilt eingehende Runtime-Nachrichten an die passende Aktion. */
 browser.runtime.onMessage.addListener(function (msg, sender) {
   if (msg.action === 'webauthn-check') {
     return hasPasskey(msg.options, msg.hostname);
+  }
+
+  // Content Scripts dürfen nur bitten, das Entsperr-Fenster zu öffnen
+  if (msg.action === 'vault-request-unlock') {
+    return Vault.ready.then(() => {
+      if (Vault.status().mode !== 'locked') return { unlocked: true };
+      return requestUnlock(String(msg.hostname || '')).then(unlocked => ({ unlocked }));
+    });
   }
 
   if (msg.action === 'webauthn-create') {
@@ -611,51 +781,91 @@ browser.runtime.onMessage.addListener(function (msg, sender) {
       .catch(err => { console.error('[Passkey] get FEHLER', err.name, err.message); return { error: { name: err.name || 'Error', message: err.message } }; });
   }
 
-  if (msg.action === 'list-passkeys') {
-    return loadPasskeys().then(list => ({ passkeys: list }));
-  }
-
-  if (msg.action === 'delete-passkey') {
-    return deletePasskey(msg.credentialId).then(() => ({ success: true }));
-  }
-
   // Ab hier nur für Seiten des Addons selbst, nie aus einem Content Script
   if (!sender.url || !sender.url.startsWith(browser.runtime.getURL(''))) return;
 
+  if (msg.action === 'list-passkeys') {
+    Vault.touch();
+    return loadPasskeys().then(list => ({ passkeys: list })).catch(vaultError);
+  }
+
+  if (msg.action === 'delete-passkey') {
+    return deletePasskey(msg.credentialId).then(() => ({ success: true })).catch(vaultError);
+  }
+
+  if (msg.action === 'vault-status') {
+    return Vault.ready.then(() => Vault.status());
+  }
+
+  if (msg.action === 'vault-unlock') {
+    return Vault.unlock(msg.password).then(ok, vaultError);
+  }
+
+  if (msg.action === 'vault-lock') {
+    Vault.lock();
+    return Promise.resolve({ ok: true });
+  }
+
+  if (msg.action === 'vault-set-password') {
+    return Vault.setPassword(msg.password, msg.currentPassword).then(ok, vaultError);
+  }
+
+  if (msg.action === 'vault-remove-password') {
+    // Gesperrt: erst entsperren und Klartext-Reste einmischen, sonst würde
+    // removePassword sie mit dem Tresorinhalt überschreiben
+    return (async () => {
+      await Vault.ready;
+      if (Vault.status().mode === 'locked') {
+        await Vault.unlock(msg.currentPassword);
+        await mergePlainLeftovers();
+      }
+      await Vault.removePassword(msg.currentPassword);
+      return { ok: true };
+    })().catch(vaultError);
+  }
+
+  if (msg.action === 'vault-reset') {
+    return Vault.reset().then(ok, vaultError);
+  }
+
+  if (msg.action === 'vault-set-autolock') {
+    return Vault.setAutoLock(msg.minutes).then(ok, vaultError);
+  }
+
   if (msg.action === 'import-passkeys') {
     return importPasskeys(msg.passkeys)
-      .catch(err => ({ error: err.message }));
+      .catch(err => ({ error: err.code || err.message }));
   }
 
   if (msg.action === 'sync-get-settings') {
-    return getSyncSettings();
+    return getSyncSettings().catch(syncVaultError);
   }
 
   if (msg.action === 'sync-save-settings') {
-    return saveSyncSettings(msg.settings);
+    return saveSyncSettings(msg.settings).catch(syncVaultError);
   }
 
   if (msg.action === 'sync-now') {
-    return syncNow().then(() => getSyncSettings());
+    return syncNow().then(() => getSyncSettings()).catch(syncVaultError);
   }
 
   if (msg.action === 'sync-disable') {
-    return disableSync();
+    return disableSync().catch(syncVaultError);
   }
 
   if (msg.action === 'fxsync-get-settings') {
-    return getFxSyncSettings();
+    return getFxSyncSettings().catch(syncVaultError);
   }
 
   if (msg.action === 'fxsync-save-settings') {
-    return saveFxSyncSettings(msg.settings);
+    return saveFxSyncSettings(msg.settings).catch(syncVaultError);
   }
 
   if (msg.action === 'fxsync-now') {
-    return fxSyncNow().then(() => getFxSyncSettings());
+    return fxSyncNow().then(() => getFxSyncSettings()).catch(syncVaultError);
   }
 
   if (msg.action === 'fxsync-disable') {
-    return disableFxSync();
+    return disableFxSync().catch(syncVaultError);
   }
 });

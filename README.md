@@ -9,6 +9,7 @@ A Firefox add-on that creates and stores passkeys (WebAuthn) locally, for system
 - Create and use passkeys on any website, without a hardware security key
 - Passkeys are stored in the add-on's local storage (ECDSA P-256 / ES256)
 - Sync across PCs through Firefox Sync or Nextcloud, encrypted with a password of your choice
+- Optional master password that encrypts your passkeys and sync settings in the browser
 - Export and import encrypted backup files
 - Available in English, German and French
 
@@ -27,6 +28,16 @@ Open the add-on popup and choose **Backup & sync**.
 - **Backup file**: export your passkeys to a file encrypted with a password, and import it again later.
 
 Backups and synced data contain your private keys. Keep the password safe.
+
+## Master password
+
+You can protect the add-on with a master password under **Backup & sync**. It is optional; without it everything works as before.
+
+- **What it protects**: your passkeys (including private keys), the Nextcloud and Firefox Sync settings and their state. They are encrypted with AES-256-GCM, using a key derived from your password with PBKDF2, and are no longer readable in the profile's storage.
+- **How it works**: after a browser start the add-on is locked. When a site asks for a passkey, a small window asks for the password. You can also unlock in the popup, lock again at any time, and choose an automatic lock after 5, 15 or 60 minutes (or never). While locked, the add-on does not tell websites which sites have passkeys, and sync does not run.
+- **No recovery**: a forgotten password cannot be recovered. **Forgot password? Reset** deletes all local passkeys and sync settings. Data already on the sync server or in Firefox Sync is kept, and only a sync or a backup file can bring your passkeys back.
+- **What it does not protect**: while the add-on is unlocked, the decrypted keys are in the memory of its background page, so it does not defend against malware running as your user. Backup files and synced data have their own passwords and are not affected.
+- **Leftovers on disk**: Firefox keeps `storage.local` in an IndexedDB database. Plain values written before you set the password may stay in free database pages until Firefox compacts the database. If that matters, set the password before you add passkeys, or create a fresh profile.
 
 ## Development
 

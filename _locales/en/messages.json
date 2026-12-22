@@ -150,6 +150,10 @@
       "rpid": { "content": "$1", "example": "github.com" }
     }
   },
+  "errorLocked": {
+    "message": "The passkey manager is locked. Unlock it first.",
+    "description": "Error when a site asks for a passkey while the master password lock is active."
+  },
   "errorNoAllowedPasskey": {
     "message": "None of the allowed passkeys were found",
     "description": "Error when no stored passkey is in allowCredentials."
@@ -388,5 +392,171 @@
   "backupErrorWrongPassword": {
     "message": "Wrong password or damaged file.",
     "description": "Error when decryption fails."
+  },
+
+  "modalLockedTitle": {
+    "message": "Passkey manager is locked",
+    "description": "Title of the dialog shown when a site asks for a passkey while the vault is locked."
+  },
+  "modalLockedMessage": {
+    "message": "$SITE$ wants to use a passkey, but the passkey manager is locked. Unlock it to continue.",
+    "description": "Body of the locked dialog.",
+    "placeholders": {
+      "site": { "content": "$1", "example": "example.com" }
+    }
+  },
+  "buttonOtherMethod": {
+    "message": "Use another method",
+    "description": "Button that hands the request back to the browser."
+  },
+  "buttonUnlock": {
+    "message": "Unlock",
+    "description": "Button that opens the unlock window and the submit button of the unlock page."
+  },
+  "unlockTitle": {
+    "message": "Unlock passkey manager",
+    "description": "Title of the unlock window."
+  },
+  "unlockSiteMessage": {
+    "message": "Requested by $SITE$",
+    "description": "Shows which site asked for a passkey on the unlock page.",
+    "placeholders": {
+      "site": { "content": "$1", "example": "example.com" }
+    }
+  },
+  "unlockPasswordLabel": {
+    "message": "Master password",
+    "description": "Label of the master password field on the unlock page."
+  },
+  "unlockErrorWrongPassword": {
+    "message": "Wrong password.",
+    "description": "Error on the unlock page when the password is wrong."
+  },
+  "popupLockButton": {
+    "message": "Lock",
+    "description": "Button in the popup that locks the passkey manager."
+  },
+  "popupLockedTitle": {
+    "message": "Passkey manager is locked",
+    "description": "Heading of the popup while the vault is locked."
+  },
+  "vaultTitle": {
+    "message": "Master password",
+    "description": "Title of the master password section."
+  },
+  "vaultStatePlain": {
+    "message": "No master password is set. Your passkeys are stored unencrypted in this browser profile.",
+    "description": "State line: no master password set."
+  },
+  "vaultStateUnlocked": {
+    "message": "Protected with a master password. Currently unlocked.",
+    "description": "State line: vault unlocked."
+  },
+  "vaultStateLocked": {
+    "message": "Protected with a master password. Currently locked.",
+    "description": "State line: vault locked."
+  },
+  "vaultSetHint": {
+    "message": "The master password encrypts your passkeys and sync settings in this browser. If you forget it, it cannot be recovered. Only a sync or a backup file can restore your data.",
+    "description": "Warning when setting a master password."
+  },
+  "vaultNewPasswordLabel": {
+    "message": "New master password",
+    "description": "Label of the new master password field."
+  },
+  "vaultNewPasswordConfirmLabel": {
+    "message": "Repeat new master password",
+    "description": "Label of the confirmation field for the new master password."
+  },
+  "vaultCurrentPasswordLabel": {
+    "message": "Current master password",
+    "description": "Label of the current master password field."
+  },
+  "vaultSetButton": {
+    "message": "Set password",
+    "description": "Button that sets the master password."
+  },
+  "vaultSetDone": {
+    "message": "Master password set.",
+    "description": "Status after setting the master password."
+  },
+  "vaultChangeTitle": {
+    "message": "Change password",
+    "description": "Subheading for changing the master password."
+  },
+  "vaultChangeButton": {
+    "message": "Change password",
+    "description": "Button that changes the master password."
+  },
+  "vaultChangeDone": {
+    "message": "Master password changed.",
+    "description": "Status after changing the master password."
+  },
+  "vaultRemoveTitle": {
+    "message": "Remove password",
+    "description": "Subheading for removing the master password."
+  },
+  "vaultRemoveHint": {
+    "message": "Your passkeys will be stored unencrypted again.",
+    "description": "Hint for removing the master password."
+  },
+  "vaultRemoveButton": {
+    "message": "Remove password",
+    "description": "Button that removes the master password."
+  },
+  "vaultRemoveDone": {
+    "message": "Master password removed.",
+    "description": "Status after removing the master password."
+  },
+  "vaultAutoLockLabel": {
+    "message": "Lock automatically",
+    "description": "Label of the auto-lock select."
+  },
+  "vaultAutoLockNever": {
+    "message": "Never",
+    "description": "Auto-lock option: never."
+  },
+  "vaultAutoLockMinutes": {
+    "message": "After $N$ minutes",
+    "description": "Auto-lock option with a number of minutes.",
+    "placeholders": {
+      "n": { "content": "$1", "example": "5" }
+    }
+  },
+  "vaultAutoLockSaved": {
+    "message": "Saved.",
+    "description": "Status after saving the auto-lock setting."
+  },
+  "vaultLockNow": {
+    "message": "Lock now",
+    "description": "Button that locks the vault right now."
+  },
+  "vaultLockedHint": {
+    "message": "Unlock the passkey manager to use sync, export and import.",
+    "description": "Hint on the locked state of the settings page."
+  },
+  "vaultUnlockFirst": {
+    "message": "Unlock first.",
+    "description": "Hint on sections that are disabled while locked."
+  },
+  "vaultForgot": {
+    "message": "Forgot password?",
+    "description": "Heading of the reset section."
+  },
+  "vaultResetButton": {
+    "message": "Reset",
+    "description": "Button that starts the reset."
+  },
+  "vaultResetWarning": {
+    "message": "This deletes all passkeys stored locally in this browser and all sync settings. Data already on the sync server or in Firefox Sync is kept, so you can restore it with your sync password afterwards. This cannot be undone.",
+    "description": "Warning before the reset."
+  },
+  "vaultResetConfirmButton": {
+    "message": "Delete local data and reset",
+    "description": "Button that confirms the reset."
+  },
+  "vaultResetDone": {
+    "message": "Reset done. No master password is set now.",
+    "description": "Status after the reset."
   }
 }

@@ -20,22 +20,68 @@
     if (!msg || msg._passkeyAddon !== 'request') return;
 
     const { type, id, options } = msg;
+    const startedAt = Date.now();
 
     try {
-      if (type === 'get') {
-        const check = await browser.runtime.sendMessage({
+      // Gesperrter Tresor: erst entsperren lassen, dann den normalen Ablauf
+      // von vorn beginnen. Mehr als zwei Runden gibt es nicht, sonst könnte
+      // eine Seite den Nutzer endlos fragen.
+      let check;
+      for (let round = 0; ; round++) {
+        check = await browser.runtime.sendMessage({
           action: 'webauthn-check',
           options,
           hostname: window.location.hostname,
         });
-        if (!check.found) {
+        if (!check.locked) break;
+
+        // Die Seite hört nach 5 Minuten nicht mehr zu, nichts mehr anzeigen
+        if (isStale(startedAt)) {
+          respond(id, null, { name: 'passthrough' });
+          return;
+        }
+        // Fremde iframes bekommen keinen Dialog, sonst könnte jede Werbefläche
+        // zur Passwort-Aufforderung des Add-ons verleiten
+        if (isCrossOriginFrame()) {
+          respond(id, null, { name: 'passthrough' });
+          return;
+        }
+        // Bedingte Anfragen (Autofill) sollen keinen Dialog öffnen
+        if (msg.mediation === 'conditional' || round >= 2) {
+          respond(id, null, { name: 'passthrough' });
+          return;
+        }
+        const choice = await showLockedModal(window.location.hostname);
+        if (choice !== 'unlock') {
+          respond(id, null, { name: 'passthrough' });
+          return;
+        }
+        const unlock = await browser.runtime.sendMessage({
+          action: 'vault-request-unlock',
+          hostname: window.location.hostname,
+        });
+        if (!unlock || !unlock.unlocked) {
           respond(id, null, { name: 'passthrough' });
           return;
         }
       }
+      if (type === 'get' && !check.found) {
+        respond(id, null, { name: 'passthrough' });
+        return;
+      }
 
+      if (isStale(startedAt)) {
+        respond(id, null, { name: 'passthrough' });
+        return;
+      }
       const confirmed = await showModal(type, options);
       if (!confirmed) {
+        respond(id, null, { name: 'NotAllowedError', message: t('errorCancelled') });
+        return;
+      }
+      // Lange im Dialog gewartet: die Seite hat die Anfrage schon abgebrochen,
+      // darum keinen Passkey mehr anlegen oder verwenden
+      if (isStale(startedAt)) {
         respond(id, null, { name: 'NotAllowedError', message: t('errorCancelled') });
         return;
       }
@@ -64,6 +110,22 @@
       respond(id, null, { name: 'UnknownError', message: err.message });
     }
   });
+
+  // injected.js bricht Anfragen nach 300 s ab, hier etwas früher
+  const REQUEST_TIMEOUT_MS = 290000;
+  function isStale(startedAt) {
+    return Date.now() - startedAt > REQUEST_TIMEOUT_MS;
+  }
+
+  // Frame, der nicht denselben Ursprung wie die oberste Seite hat
+  function isCrossOriginFrame() {
+    if (window === window.top) return false;
+    try {
+      return window.top.location.origin !== window.location.origin;
+    } catch (err) {
+      return true;
+    }
+  }
 
   function respond(id, result, error) {
     window.postMessage({ _passkeyAddon: 'response', id, result, error }, '*');
@@ -324,6 +386,50 @@
       });
       onUserClick(btnCancel, cancel);
       onUserClick(backdrop, (e) => { if (e.target === backdrop) cancel(); });
+    });
+  }
+
+  // ─── Modal "Passkey-Manager ist gesperrt" ──────────────────────────────────
+
+  // Liefert 'unlock' (nur nach echtem Klick) oder 'other'. Escape, Klick daneben
+  // und Eingriffe der Seite zählen wie "Andere Methode verwenden".
+  function showLockedModal(hostname) {
+    return new Promise(function (resolve) {
+      const shadow = createHost();
+      const { backdrop, card } = buildCard(shadow);
+
+      const title = el('div', 'title');
+      title.textContent = t('modalLockedTitle');
+      card.appendChild(title);
+
+      const desc = el('div', 'desc');
+      fillMessage(desc, 'modalLockedMessage', [{ tag: 'strong', text: hostname }]);
+      card.appendChild(desc);
+
+      const actions = el('div', 'actions');
+      const btnOther = el('button', 'btn btn-cancel');
+      btnOther.textContent = t('buttonOtherMethod');
+      const btnUnlock = el('button', 'btn btn-confirm');
+      btnUnlock.textContent = t('buttonUnlock');
+      actions.appendChild(btnOther);
+      actions.appendChild(btnUnlock);
+      card.appendChild(actions);
+
+      const other = () => { closeModal(); resolve('other'); };
+      onModalCancel = other;
+
+      btnOther.focus();
+      btnUnlock.disabled = true;
+      const armedAt = performance.now() + CONFIRM_DELAY_MS;
+      setTimeout(() => { btnUnlock.disabled = false; }, CONFIRM_DELAY_MS);
+
+      onUserClick(btnUnlock, () => {
+        if (performance.now() < armedAt || isCovered()) return;
+        closeModal();
+        resolve('unlock');
+      });
+      onUserClick(btnOther, other);
+      onUserClick(backdrop, (e) => { if (e.target === backdrop) other(); });
     });
   }
 
