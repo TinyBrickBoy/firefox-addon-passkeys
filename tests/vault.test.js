@@ -605,6 +605,23 @@ test('unlock request is a no-op when not locked and escapes the site', async () 
   await a;
 });
 
+test('DOMException mit numerischem code wird nicht zu { error: 22 }', async () => {
+  const local = { value: {} };
+  const app = bootAll(local);
+  await app.Vault.ready;
+  const created = await app.send(webauthn('webauthn-create', 'a.com'));
+  assert.strictEqual(created.success, true);
+  const id = local.value.passkeys[0].credentialId;
+  local.beforeSet = () => { throw new DOMException('Speicher voll', 'QuotaExceededError'); };
+  const res = await app.send({ action: 'delete-passkey', credentialId: id });
+  assert.strictEqual(typeof res.error, 'string', 'Fehler ist Text, war ' + JSON.stringify(res));
+  assert.strictEqual(res.error, 'Speicher voll');
+  assert.strictEqual(new DOMException('x', 'QuotaExceededError').code, 22);
+  // Textcodes des Tresors bleiben erhalten
+  local.beforeSet = null;
+  same(await app.send({ action: 'vault-unlock', password: 'x' }), { ok: true });
+});
+
 (async () => {
   let failed = 0;
   for (const { name, fn } of tests) {

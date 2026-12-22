@@ -44,5 +44,6 @@ input {
   background: var(--btn-bg); color: var(--btn-fg);
   font-size: 14px; font-weight: 600; cursor: pointer;
 }
+.btn-secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
 .btn:disabled { opacity: 0.5; cursor: default; }
 .hidden { display: none !important; }

@@ -47,3 +47,17 @@ form.addEventListener('submit', async (e) => {
     submit.disabled = false;
   }
 });
+
+// Abbrechen schließt das Fenster. Der Hintergrund-Prozess wertet das Schließen
+// als "nicht entsperrt", die Seite läuft dann ohne den Passkey-Manager weiter.
+// Auf Android ist es ein Tab, den window.close() nicht immer schließen darf.
+function cancel() {
+  browser.tabs.getCurrent()
+    .then(tab => browser.tabs.remove(tab.id))
+    .catch(() => window.close());
+}
+
+document.getElementById('cancel').addEventListener('click', cancel);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') cancel();
+});

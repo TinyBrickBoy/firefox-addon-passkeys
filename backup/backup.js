@@ -267,7 +267,11 @@ function applyLockState(locked) {
   document.querySelectorAll('section[data-needs-unlock]').forEach(section => {
     section.classList.toggle('is-locked', locked);
     section.querySelector('.locked-hint').classList.toggle('hidden', !locked);
-    section.querySelectorAll('input, button, select').forEach(el => { el.disabled = locked; });
+    section.querySelectorAll('input, button, select').forEach(el => {
+      el.disabled = locked;
+      // Gesperrt dürfen keine Zugangsdaten (Server, Nutzer, Ordner, Passwörter) sichtbar bleiben
+      if (locked && el.form && el.tagName === 'INPUT' && el.type !== 'file') el.value = '';
+    });
   });
 }
 

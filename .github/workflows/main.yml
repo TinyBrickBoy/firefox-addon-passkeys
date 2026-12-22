@@ -51,6 +51,15 @@ jobs:
       - name: Upgrade von allen Versionen testen
         run: node tests/upgrade.test.js
 
+      - name: Tresor testen
+        run: node tests/vault.test.js
+
+      - name: Tresor-Upgrade testen
+        run: node tests/vault-upgrade.test.js
+
+      - name: Seiten und Content-Script testen
+        run: node tests/pages.test.js
+
   # ─── Build & Artifact ───────────────────────────────────────────────────────
   build:
     name: Build

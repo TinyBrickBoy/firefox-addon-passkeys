@@ -745,12 +745,13 @@ async function hasPasskey(options, hostname) {
 const ok = () => ({ ok: true });
 
 // Fehler des Tresors (mit `code`) als Antwort, andere als Meldung
-const vaultError = err => ({ error: err.code || err.message });
+// Nur Textcodes des Tresors zählen; DOMException hat numerische Codes (z. B. 20)
+const vaultError = err => ({ error: typeof err.code === 'string' ? err.code : err.message });
 
 // Sync-Fehler (SyncError) erreichen die Seite weiter als abgelehnte Nachricht,
 // nur Fehler des Tresors werden zur Antwort { error: code }
 function syncVaultError(err) {
-  if (err && err.code) return { error: err.code };
+  if (err && typeof err.code === 'string') return { error: err.code };
   throw err;
 }
 

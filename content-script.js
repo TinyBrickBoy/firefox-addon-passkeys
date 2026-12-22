@@ -20,6 +20,7 @@
     if (!msg || msg._passkeyAddon !== 'request') return;
 
     const { type, id, options } = msg;
+    const startedAt = Date.now();
 
     try {
       // Gesperrter Tresor: erst entsperren lassen, dann den normalen Ablauf
@@ -34,6 +35,17 @@
         });
         if (!check.locked) break;
 
+        // Die Seite hört nach 5 Minuten nicht mehr zu, nichts mehr anzeigen
+        if (isStale(startedAt)) {
+          respond(id, null, { name: 'passthrough' });
+          return;
+        }
+        // Fremde iframes bekommen keinen Dialog, sonst könnte jede Werbefläche
+        // zur Passwort-Aufforderung des Add-ons verleiten
+        if (isCrossOriginFrame()) {
+          respond(id, null, { name: 'passthrough' });
+          return;
+        }
         // Bedingte Anfragen (Autofill) sollen keinen Dialog öffnen
         if (msg.mediation === 'conditional' || round >= 2) {
           respond(id, null, { name: 'passthrough' });
@@ -58,8 +70,18 @@
         return;
       }
 
+      if (isStale(startedAt)) {
+        respond(id, null, { name: 'passthrough' });
+        return;
+      }
       const confirmed = await showModal(type, options);
       if (!confirmed) {
+        respond(id, null, { name: 'NotAllowedError', message: t('errorCancelled') });
+        return;
+      }
+      // Lange im Dialog gewartet: die Seite hat die Anfrage schon abgebrochen,
+      // darum keinen Passkey mehr anlegen oder verwenden
+      if (isStale(startedAt)) {
         respond(id, null, { name: 'NotAllowedError', message: t('errorCancelled') });
         return;
       }
@@ -88,6 +110,22 @@
       respond(id, null, { name: 'UnknownError', message: err.message });
     }
   });
+
+  // injected.js bricht Anfragen nach 300 s ab, hier etwas früher
+  const REQUEST_TIMEOUT_MS = 290000;
+  function isStale(startedAt) {
+    return Date.now() - startedAt > REQUEST_TIMEOUT_MS;
+  }
+
+  // Frame, der nicht denselben Ursprung wie die oberste Seite hat
+  function isCrossOriginFrame() {
+    if (window === window.top) return false;
+    try {
+      return window.top.location.origin !== window.location.origin;
+    } catch (err) {
+      return true;
+    }
+  }
 
   function respond(id, result, error) {
     window.postMessage({ _passkeyAddon: 'response', id, result, error }, '*');
